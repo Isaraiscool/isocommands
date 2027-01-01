@@ -47,6 +47,7 @@ public class StasisTest {
 				.thenExecute(() -> {
 					Live.config = new Config();
 					Live.config.allowOfflineMode = true;
+					Live.config.requireClientMod = false;
 					Live.config.uuid = player.getUUID().toString();
 					var node = player.level().getServer().getCommands().getDispatcher().getRoot().getChild("i").getChild("stasis");
 					check(node.canUse(player.createCommandSourceStack()), "on by default");

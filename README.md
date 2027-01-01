@@ -1,4 +1,4 @@
-# Iso Commands (Fabric 26.3, server-side)
+# Iso Commands (Fabric 26.3)
 
 Private commands for one player. Everyone else gets "Unknown command" and never sees them in tab-complete.
 
@@ -6,7 +6,11 @@ Private commands for one player. Everyone else gets "Unknown command" and never 
 1. Back up the world. Delete any older isocommands jar.
 2. Put [`isocommands.jar`](https://github.com/Isaraiscool/isocommands/releases/latest/download/isocommands.jar) and Fabric API in the server's `mods` folder and start the server as usual.
 
-That's all. The player is `Isaraiscool` unless you change `username` in `config/isocommands.json`. When that player joins, the config locks to their account UUID.
+That's all for the server. The player is `Isaraiscool` unless you change `username` in `config/isocommands.json`. When that player joins, the config locks to their account UUID.
+
+**The player needs the same jar and Fabric API in their own game too.** `/i` only exists for someone who is set in the config and has the mod; everyone else gets "Unknown command". Set `requireClientMod` to `false` and restart to drop the second part. This is an extra lock, not the main one: a modified game could pretend to have the mod, but it can't pretend to be another account.
+
+The mod in a player's game tells every Fabric server they join that it understands a message called `isocommands:hello`.
 
 To take the commands away, clear both `username` and `uuid` and restart, or remove the jar.
 
@@ -42,7 +46,7 @@ On Linux servers the mod also installs the mods named in [`server/mods.txt`](ser
 - It doesn't work on Windows servers. Everything else does.
 
 ## Singleplayer
-Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without being on any list. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar on your own game does nothing on a server.
+Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without being on any list. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar in your own game gives you nothing on a server that doesn't have it.
 
 ## Commands
 `/i fly`, `/i heal`, `/i feed`, `/i nightvision`, `/i smite <player>` (harmless lightning)

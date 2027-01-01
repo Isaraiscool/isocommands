@@ -27,6 +27,8 @@ public final class Config {
 	public boolean logUses = false;
 	/** Only turn on behind a proxy (Velocity etc.) that checks accounts itself. Unsafe on a cracked server. */
 	public boolean allowOfflineMode = false;
+	/** The commands only work for players who also have this mod in their own game. */
+	public boolean requireClientMod = true;
 	/** Turns on /i home, /i sethome and /i back. */
 	public boolean allowTeleports = false;
 	/** Turns on the stasis pearl and totem. They teleport the player when the totem pops. */

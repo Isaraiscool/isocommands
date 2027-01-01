@@ -111,6 +111,7 @@ public class OrbitalTest {
 		owner.setItemInHand(InteractionHand.MAIN_HAND, Orbital.rod(nuke));
 		Live.config = new Config();
 		Live.config.allowOfflineMode = true;
+		Live.config.requireClientMod = false;
 		if (UseItemCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND) != InteractionResult.PASS || Orbital.busy()) {
 			throw new IllegalStateException("someone else could fire the rod");
 		}

@@ -24,6 +24,9 @@ public interface LivePart {
 
 	void joined(ServerPlayer player, MinecraftServer server);
 
+	/** The player turned out to have this mod in their own game. Comes shortly after joined. */
+	void clientModFound(ServerPlayer player);
+
 	void respawned(ServerPlayer player);
 
 	void died(ServerPlayer player);

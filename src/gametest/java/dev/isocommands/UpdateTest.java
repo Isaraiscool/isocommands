@@ -66,7 +66,7 @@ public class UpdateTest {
 	}
 
 	private void config(boolean autoUpdate) throws IOException {
-		Files.writeString(CONFIG, "{\"uuid\":\"" + owner + "\",\"allowOfflineMode\":true,\"autoUpdate\":" + autoUpdate + "}");
+		Files.writeString(CONFIG, "{\"uuid\":\"" + owner + "\",\"allowOfflineMode\":true,\"requireClientMod\":false,\"autoUpdate\":" + autoUpdate + "}");
 	}
 
 	private interface Step {

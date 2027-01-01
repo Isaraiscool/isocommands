@@ -1,16 +1,22 @@
 package dev.isocommands.test;
 
+import dev.isocommands.live.Config;
 import dev.isocommands.live.Live;
 import dev.isocommands.live.Orbital;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Items;
 
 /** Starts the real game, opens a singleplayer world and plays: typed commands and real right-clicks. */
 public class SingleplayerTest implements FabricClientGameTest {
+	private static final Identifier HELLO = Identifier.fromNamespaceAndPath("isocommands", "hello");
+
 	private static void check(boolean ok, String what) {
 		if (!ok) throw new AssertionError("FAILED: " + what);
 		System.out.println("CLIENT OK: " + what);
@@ -72,6 +78,45 @@ public class SingleplayerTest implements FabricClientGameTest {
 			context.waitTicks(20);
 			check(server.computeOnServer(s -> player(s).isAlive() && player(s).distanceToSqr(0.5, 20, 0.5) < 9), "the totem pulls you back");
 			context.takeScreenshot("stasis-return");
+		}
+		dedicatedServer(context);
+	}
+
+	private static boolean seesCommand(ClientGameTestContext context) {
+		return context.computeOnClient(client -> client.player.connection.getCommands().getRoot().getChild("i") != null);
+	}
+
+	/** Joins a real separate server with the mod in this game, then without it. */
+	private static void dedicatedServer(ClientGameTestContext context) {
+		String name = context.computeOnClient(client -> client.getUser().getName());
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer()) {
+			server.runOnServer(s -> {
+				Live.config = new Config();
+				Live.config.username = name;
+				Live.config.allowOfflineMode = true;
+			});
+			try (var connection = server.connect()) {
+				context.waitTicks(40);
+				check(server.computeOnServer(s -> !Live.config.uuid.isEmpty()), "server: the account is locked in when joining");
+				check(seesCommand(context), "server: /i shows up when this game has the mod");
+				server.runOnServer(s -> player(s).setHealth(4));
+				type(context, "i heal");
+				check(server.computeOnServer(s -> player(s).getHealth() == 20), "server: /i heal works");
+			}
+			context.runOnClient(client -> ClientPlayNetworking.unregisterGlobalReceiver(HELLO));
+			try (var connection = server.connect()) {
+				context.waitTicks(40);
+				check(!seesCommand(context), "server: /i is hidden when this game doesn't have the mod");
+				server.runOnServer(s -> player(s).setHealth(4));
+				type(context, "i heal");
+				check(server.computeOnServer(s -> player(s).getHealth() < 20), "server: and doesn't work");
+				server.runOnServer(s -> {
+					Live.config.requireClientMod = false;
+					s.getCommands().sendCommands(player(s));
+				});
+				context.waitTicks(10);
+				check(seesCommand(context), "server: requireClientMod false turns the check off");
+			}
 		}
 	}
 }

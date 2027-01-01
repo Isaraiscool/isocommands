@@ -1,6 +1,7 @@
 package dev.isocommands.live;
 
 import com.mojang.brigadier.CommandDispatcher;
+import dev.isocommands.ClientCheck;
 import dev.isocommands.Core;
 import dev.isocommands.LivePart;
 import java.io.IOException;
@@ -54,6 +55,13 @@ public final class Live implements LivePart {
 	public void joined(ServerPlayer player, MinecraftServer server) {
 		claim(player, server);
 		if (isAllowed(player)) Commands.restoreFly(player);
+	}
+
+	@Override
+	public void clientModFound(ServerPlayer player) {
+		if (!isAllowed(player)) return;
+		player.level().getServer().getCommands().sendCommands(player);
+		Commands.restoreFly(player);
 	}
 
 	@Override
@@ -118,11 +126,11 @@ public final class Live implements LivePart {
 		MinecraftServer server = player.level().getServer();
 		// In singleplayer, whoever opened the world. Always false on a dedicated server.
 		if (server.isSingleplayerOwner(player.nameAndId())) return true;
-		return accountsAreVerified(server) && player.getUUID().toString().equalsIgnoreCase(config.uuid.trim());
+		return mayUse(player, server) && player.getUUID().toString().equalsIgnoreCase(config.uuid.trim());
 	}
 
 	private static Config.Friend friend(ServerPlayer player) {
-		if (player == null || !accountsAreVerified(player.level().getServer())) return null;
+		if (player == null || !mayUse(player, player.level().getServer())) return null;
 		String uuid = player.getUUID().toString();
 		for (Config.Friend friend : config.whitelist) {
 			if (uuid.equalsIgnoreCase(friend.uuid.trim())) return friend;
@@ -178,6 +186,10 @@ public final class Live implements LivePart {
 			server.getCommands().sendCommands(online);
 		}
 		return "Removed " + name;
+	}
+
+	private static boolean mayUse(ServerPlayer player, MinecraftServer server) {
+		return accountsAreVerified(server) && (!config.requireClientMod || ClientCheck.has(player));
 	}
 
 	private static boolean accountsAreVerified(MinecraftServer server) {

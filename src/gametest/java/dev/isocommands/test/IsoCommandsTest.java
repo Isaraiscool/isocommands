@@ -71,6 +71,8 @@ public class IsoCommandsTest {
 		Live.config.uuid = owner.getUUID().toString();
 		check(blocked(owner) != helper.getLevel().getServer().usesAuthentication(), "unverified accounts are refused");
 		Live.config.allowOfflineMode = true;
+		check(Live.config.requireClientMod && blocked(owner), "the right account without the mod in its game is refused");
+		Live.config.requireClientMod = false;
 		check(blocked(other), "other players are refused");
 		var tree = owner.level().getServer().getCommands().getDispatcher().getRoot().getChild("i");
 		check(!tree.getChild("whitelist").canUse(owner.createCommandSourceStack()), "/i whitelist is off by default");

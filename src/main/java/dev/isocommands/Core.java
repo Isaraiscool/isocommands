@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
 public final class Core implements ModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("isocommands");
 	/** An update only installs itself if it was built for the same number. */
-	static final int API = 3;
+	static final int API = 4;
 	private static final String LIVE_PACKAGE = "dev.isocommands.live.";
 	private static final String LIVE_CLASS = LIVE_PACKAGE + "Live";
 	static final String BUILT_IN = FabricLoader.getInstance().getModContainer("isocommands").orElseThrow()
@@ -54,6 +54,7 @@ public final class Core implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		ClientCheck.register();
 		part = builtIn();
 		Updater.loadSaved();
 		part.start();
