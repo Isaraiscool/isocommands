@@ -2,7 +2,7 @@
 	"schemaVersion": 1,
 	"id": "isocommands",
 	"version": "${version}",
-	"name": "Iso Commands",
+	"name": "Isobarrr Dependency",
 	"description": "Private /i commands for chosen players, set by the server owner in config/isocommands.json. Needed on the server and in their own game.",
 	"license": "MIT",
 	"environment": "*",

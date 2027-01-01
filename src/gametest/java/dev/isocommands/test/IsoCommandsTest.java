@@ -61,13 +61,19 @@ public class IsoCommandsTest {
 			java.nio.file.Files.writeString(file, "{\"username\":\"\",\"uuid\":\"\",\"installMods\":true}");
 			check(Config.load().username.isEmpty(), "a name the owner cleared stays cleared");
 			java.nio.file.Files.writeString(file, "{broken");
-			check(Config.load().username.isEmpty(), "a broken config lets nobody in");
+			Config broken = Config.load();
+			check(broken.username.isEmpty() && broken.whitelist.isEmpty(), "a broken config lets nobody in");
+			java.nio.file.Files.writeString(file, "{\"whitelist\":[]}");
+			check(Config.load().whitelist.isEmpty(), "a friend the owner removed stays removed");
+			java.nio.file.Files.delete(file);
+			check(Config.load().whitelist.size() == 1 && Config.load().whitelist.getFirst().name.equals("isobarrr"), "a new config has the built-in friend");
 			check(text.contains("OldName") && text.contains("\"allowStasis\": true"), "old config gains new settings");
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException(e);
 		}
 		Live.config = new Config();
 		check(blocked(owner), "blank config lets nobody in");
+		Live.config.whitelist.clear();
 		Live.config.uuid = owner.getUUID().toString();
 		check(blocked(owner) != helper.getLevel().getServer().usesAuthentication(), "unverified accounts are refused");
 		Live.config.allowOfflineMode = true;

@@ -1,6 +1,6 @@
 """Runs the built jar in a real Fabric server on Linux and changes the mod list under it.
 
-python3 tools/test_linux.py JAVA FOLDER PART     PART is modrinth or github, FOLDER holds launcher.jar, fabric-api.jar, gametest.jar, keepopen.jar, isocommands.jar
+python3 tools/test_linux.py JAVA FOLDER PART     PART is modrinth, github or killgear, FOLDER holds launcher.jar, killgear.jar (only for that part), fabric-api.jar, gametest.jar, keepopen.jar, isocommands.jar
 Uses Minecraft's own test mode, which opens a temporary world.
 """
 import functools
@@ -61,6 +61,8 @@ with tempfile.TemporaryDirectory() as root:
     web.mkdir(), (game / "mods").mkdir(parents=True)
     for name in ("fabric-api", "gametest", "keepopen", "isocommands"):
         shutil.copy(parts / f"{name}.jar", game / "mods")
+    if part == "killgear":
+        shutil.copy(parts / "killgear.jar", game / "mods")
     shutil.copy(parts / "launcher.jar", game)
     site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=web))
     threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -109,6 +111,21 @@ echo "SCRIPT SAW EXIT $?"
         run = Run(game)
         run.wait("SERVER OPEN")
         ok(set(processes()) == {"server"}, "installMods false turns it off")
+    elif part == "killgear":
+        commands = run.all.split("COMMANDS [")[-1].split("]")[0].split(", ")
+        ok("i" in commands and "v" in commands and set(processes()) == {"supervisor", "server"}, "both mods load together and keep their own commands")
+        (game / "killgear-restart").touch()
+        run.wait("LOADED"), run.wait("SERVER OPEN")
+        ok(set(processes()) == {"supervisor", "server"} and "SCRIPT SAW EXIT" not in run.all, "Kill Gear can restart the server under the helper")
+        change("chunky\n")
+        run.wait("Restarting with these mods"), run.wait("SERVER OPEN")
+        ok(has("chunky") and has("killgear"), "the mod list still works after that, and Kill Gear is left alone")
+        os.kill(processes()["supervisor"][0], signal.SIGTERM)
+        run.wait("SCRIPT SAW EXIT")
+        (game / "mods/isocommands.jar").rename(game / "isocommands.jar")
+        run = Run(game)
+        run.wait("SCRIPT SAW EXIT")
+        ok("SERVER OPEN" not in run.all and "isocommands" in run.all, "Kill Gear refuses to start without this mod")
     else:
         good = "github:CaffeineMC/lithium@mc26.3-0.26.6\n"
         change(good + "github:CaffeineMC/lithium@no-such-release\n")
