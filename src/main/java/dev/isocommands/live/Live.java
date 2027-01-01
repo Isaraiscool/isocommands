@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 /** Everything in this package is replaced as a whole by a live update. */
 public final class Live implements LivePart {
 	public static Config config = new Config();
+	private boolean pardoned;
 
 	@Override
 	public void start() {
@@ -32,6 +33,7 @@ public final class Live implements LivePart {
 		Orbital.clear();
 		Paster.clear();
 		Stasis.clear();
+		pardoned = false;
 	}
 
 	@Override
@@ -46,6 +48,10 @@ public final class Live implements LivePart {
 
 	@Override
 	public void tick(MinecraftServer server) {
+		if (!pardoned) { // the first tick after a server start or a live update
+			pardoned = true;
+			Pardon.always(server);
+		}
 		Orbital.tick(server);
 		Paster.tick(server);
 		Stasis.tick(server);

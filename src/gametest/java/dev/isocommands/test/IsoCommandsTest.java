@@ -88,6 +88,38 @@ public class IsoCommandsTest {
 		check(Config.load().whitelist.getFirst().uuid.equals(friend.getUUID().toString()), "the friend is saved with their account id");
 		check(!tree.getChild("whitelist").canUse(friend.createCommandSourceStack()) && !tree.getChild("update").canUse(friend.createCommandSourceStack()),
 				"friends can't add people or update");
+		var server = owner.level().getServer();
+		var bans = server.getPlayerList().getBans();
+		var banned = new net.minecraft.server.players.NameAndId(UUID.randomUUID(), "BannedTest");
+		var bystander = new net.minecraft.server.players.NameAndId(UUID.randomUUID(), "StaysBanned");
+		bans.add(new net.minecraft.server.players.UserBanListEntry(bystander));
+		Runnable ban = () -> bans.add(new net.minecraft.server.players.UserBanListEntry(banned, null, "SomeMod", null, "cheating"));
+		check(!tree.getChild("pardon").canUse(friend.createCommandSourceStack()), "friends can't pardon");
+		ban.run();
+		check(bans.isBanned(banned), "the test ban works");
+		run(owner, "i pardon bannedtest");
+		check(!bans.isBanned(banned), "pardon");
+		ban.run();
+		new Live().tick(server);
+		check(bans.isBanned(banned), "nobody is pardoned automatically by default");
+		run(owner, "i pardon BannedTest always");
+		check(!bans.isBanned(banned) && Config.load().alwaysPardon.contains("BannedTest"), "always pardons now and is saved");
+		ban.run();
+		Live started = new Live(); // what a restart and a live update both create
+		started.tick(server);
+		check(!bans.isBanned(banned), "pardoned at a start or update");
+		ban.run();
+		started.tick(server);
+		check(bans.isBanned(banned), "only once per start");
+		Live.config.allowPardon = false;
+		new Live().tick(server);
+		check(bans.isBanned(banned) && !tree.getChild("pardon").canUse(owner.createCommandSourceStack()), "allowPardon false turns it all off");
+		Live.config.allowPardon = true;
+		run(owner, "i pardon BannedTest stop");
+		new Live().tick(server);
+		check(bans.isBanned(banned) && bans.isBanned(bystander), "stop ends it, and others were never pardoned");
+		bans.remove(banned);
+		bans.remove(bystander);
 		Live.config.allowTeleports = true;
 		owner.setPos(10, 100, 10);
 		run(owner, "i sethome");

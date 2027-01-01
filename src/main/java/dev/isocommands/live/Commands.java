@@ -69,6 +69,15 @@ public final class Commands {
 										Live.config.whitelist.stream().map(friend -> friend.name), builder))
 								.executes(context -> run(context, (player, ctx) ->
 										Live.removeFriend(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))))
+				.then(literal("pardon").requires(source -> Live.config.allowPardon && Live.isMain(source.getPlayer()))
+						.then(argument("name", StringArgumentType.word())
+								.suggests((context, builder) -> SharedSuggestionProvider.suggest(
+										context.getSource().getServer().getPlayerList().getBans().getUserList(), builder))
+								.executes(context -> run(context, (player, ctx) ->
+										Pardon.now(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"))))
+								.then(command("always", (player, ctx) ->
+										Pardon.keep(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"))))
+								.then(command("stop", (player, ctx) -> Pardon.stop(StringArgumentType.getString(ctx, "name"))))))
 				.then(command("fly", Commands::fly))
 				.then(command("heal", Commands::heal))
 				.then(command("feed", Commands::feed))

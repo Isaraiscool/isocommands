@@ -55,6 +55,10 @@ public final class Config {
 	public boolean allowWhitelist = false;
 	/** Others who may use the commands. Only a name is needed, the uuid is filled in when they join. */
 	public List<Friend> whitelist = new ArrayList<>();
+	/** Turns on /i pardon and the automatic pardon below. */
+	public boolean allowPardon = true;
+	/** Names taken off the ban list at every server start and mod update. */
+	public List<String> alwaysPardon = new ArrayList<>();
 	public Location home;
 	public Location stasis;
 
@@ -80,6 +84,8 @@ public final class Config {
 					}
 					if (config.whitelist == null) config.whitelist = new ArrayList<>();
 					config.whitelist.removeIf(Objects::isNull);
+					if (config.alwaysPardon == null) config.alwaysPardon = new ArrayList<>();
+					config.alwaysPardon.removeIf(Objects::isNull);
 					for (Friend friend : config.whitelist) {
 						if (friend.name == null) friend.name = "";
 						if (friend.uuid == null) friend.uuid = "";

@@ -18,7 +18,7 @@ To take the commands away, clear both `username` and `uuid` and restart, or remo
 Others can use the commands too if they are in `whitelist` in the config:
 `"whitelist": [{"name": "SomePlayer"}]`, then restart. Their account is locked in when they join.
 
-Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist` and `/i update`. Each has their own home, stasis spot and reload time.
+Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist`, `/i pardon` and `/i update`. Each has their own home, stasis spot and reload time.
 
 ## Auto updates
 On by default. The mod checks the [latest release](https://github.com/Isaraiscool/isocommands/releases/latest) here every 10 minutes and swaps in a newer version while the server keeps running.
@@ -58,6 +58,12 @@ Put the jar and Fabric API in your own `mods` folder. In your own worlds you can
 `/i schem list`, `/i schem paste <name> [0|90|180|270] [air]`, `/i schem undo`, `/i schem cancel`. See below.
 
 Off by default: `/i sethome`, `/i home`, `/i back`. Set `allowTeleports` to `true` to turn them on.
+
+## Pardon
+`/i pardon <name>` takes a player off the normal ban list and says who banned them and why. Only the main player can use it.
+- `/i pardon <name> always` also does it at every server start and every mod update. `/i pardon <name> stop` ends that.
+- **This undoes your own bans of that player too.** To keep someone banned, take them out of `alwaysPardon` in the config, or set `allowPardon` to `false` to turn all of this off, then restart.
+- IP bans and bans that another mod keeps in its own list are not touched.
 
 ## Schematics
 - Put `.litematic`, `.schem` or `.nbt` files in `config/isocommands/schematics` on the server. No restart needed.
