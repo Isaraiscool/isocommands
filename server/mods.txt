@@ -1,0 +1,4 @@
+# Mods the server installs by itself, one Modrinth name per line.
+# The name is the last part of the page address: modrinth.com/mod/chunky -> chunky
+# The server restarts a few minutes after this list changes.
+chunky

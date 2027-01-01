@@ -20,6 +20,9 @@ On by default. The mod checks the [latest release](https://github.com/Isaraiscoo
 
 To move from a version before 1.6.0, delete the old jar and put in the new one. Your config carries over.
 
+## Other mods
+This mod only updates itself. To install mods like Chunky from a list, see [server](server/README.md).
+
 ## Singleplayer
 Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without setting a username. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar on your own game does nothing on a server.
 
