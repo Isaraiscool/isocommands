@@ -18,16 +18,21 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import java.util.zip.ZipFile;
@@ -38,7 +43,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 
-/** Downloads the mods on the online list from Modrinth, then restarts so the Supervisor can install them. */
+/** Downloads the mods on the online list from Modrinth or GitHub releases, then restarts so the Supervisor can install them. */
 final class ModInstaller {
 	private static final String LIST = System.getProperty("isocommands.modList",
 			"https://raw.githubusercontent.com/Isaraiscool/isocommands/main/server/mods.txt");
@@ -55,6 +60,12 @@ final class ModInstaller {
 	private static ScheduledExecutorService worker;
 	private static String lastError = "";
 	private static boolean restarting;
+
+	/** github:owner/repo@tag */
+	private static final Pattern GITHUB = Pattern.compile("github:([\\w.-]+/[\\w.-]+)@([\\w.+-]+)");
+
+	/** Modrinth always gives a checksum. GitHub gives one for most files, so it can be null there. */
+	private record Download(String source, String name, String url, String algorithm, String checksum) {}
 
 	private ModInstaller() {}
 
@@ -145,7 +156,7 @@ final class ModInstaller {
 		for (String line : new String(fetch(LIST, 100_000), StandardCharsets.UTF_8).lines().toList()) {
 			String name = line.split("#", 2)[0].strip();
 			if (name.isEmpty()) continue;
-			if (!name.matches("[\\w!@$()`.+,\"'-]{2,64}")) throw new IOException("not a mod name: " + name);
+			if (!name.matches("[\\w!@$()`.+,\"'-]{2,64}") && !GITHUB.matcher(name).matches()) throw new IOException("not a mod name: " + name);
 			names.add(name);
 		}
 		return names;
@@ -155,47 +166,92 @@ final class ModInstaller {
 	private static Map<String, String> download(List<String> names, Map<String, String> installed) throws Exception {
 		Supervisor.clear(STAGED);
 		Map<String, String> wanted = new TreeMap<>();
-		for (JsonObject file : resolve(names)) {
-			String name = file.get("filename").getAsString();
-			String sha = file.getAsJsonObject("hashes").get("sha512").getAsString();
-			URI address = URI.create(file.get("url").getAsString());
+		List<Download> files = new ArrayList<>(resolve(names.stream().filter(name -> !GITHUB.matcher(name).matches()).toList()));
+		for (String name : names) {
+			Matcher github = GITHUB.matcher(name);
+			if (github.matches()) fromGitHub(name, github.group(1), github.group(2)).ifPresent(files::add);
+		}
+		for (Download file : files) {
+			String name = file.name;
 			if (!name.matches("[^./\\\\\\p{Cntrl}][^/\\\\\\p{Cntrl}]*\\.jar")) throw new IOException("bad file name " + name);
-			if (!"https".equals(address.getScheme()) || !"cdn.modrinth.com".equals(address.getHost())) {
+			if (!file.url.startsWith("https://cdn.modrinth.com/") && !file.url.startsWith("https://github.com/")) {
 				throw new IOException("unexpected download address for " + name);
 			}
 			boolean ours = installed.containsKey(name);
-			if (!ours && Files.exists(MODS.resolve(name))) continue; // the owner's own copy wins
-			byte[] jar = ours && sha.equals(installed.get(name)) && Files.exists(MODS.resolve(name))
-					? Files.readAllBytes(MODS.resolve(name)) : fetch(address.toString(), MAX_BYTES);
-			if (!HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(jar)).equals(sha)) {
-				throw new IOException(name + " doesn't match Modrinth's checksum");
+			if (wanted.containsKey(name) || !ours && Files.exists(MODS.resolve(name))) {
+				Core.LOGGER.info("Skipping {}: there already is a {}", file.source, name);
+				continue; // the owner's own copy wins
+			}
+			boolean same = ours && file.algorithm.equals("SHA-512") && installed.get(name).equals(file.checksum) && Files.exists(MODS.resolve(name));
+			byte[] jar = same ? Files.readAllBytes(MODS.resolve(name)) : fetch(file.url, MAX_BYTES);
+			if (file.checksum != null && !hash(file.algorithm, jar).equals(file.checksum)) {
+				throw new IOException(name + " doesn't match its checksum");
 			}
 			Path target = STAGED.resolve(name);
 			Files.write(target, jar);
-			if (ownerHas(target, installed)) Files.delete(target);
-			else wanted.put(name, sha);
+			String problem = problem(target, installed);
+			if (problem == null) {
+				wanted.put(name, hash("SHA-512", jar));
+			} else {
+				Core.LOGGER.info("Skipping {}: {}", file.source, problem);
+				Files.delete(target);
+			}
 		}
 		return wanted;
 	}
 
-	/** True if the server already has this mod from somewhere else than the list. */
-	private static boolean ownerHas(Path jar, Map<String, String> installed) throws IOException {
-		String id;
+	private static String hash(String algorithm, byte[] data) throws Exception {
+		return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));
+	}
+
+	/** Why this jar shouldn't be installed, or null if it's fine. */
+	private static String problem(Path jar, Map<String, String> installed) {
+		JsonObject mod;
 		try (ZipFile zip = new ZipFile(jar.toFile())) {
 			var entry = zip.getEntry("fabric.mod.json");
-			if (entry == null) throw new IOException(jar.getFileName() + " is not a Fabric mod");
-			id = JsonParser.parseString(new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8))
-					.getAsJsonObject().get("id").getAsString();
+			if (entry == null) return "it is not a Fabric mod";
+			mod = JsonParser.parseString(new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+			if (is(mod, "environment", "client")) return "it only runs on players' computers";
+			ModContainer loaded = FabricLoader.getInstance().getModContainer(mod.get("id").getAsString()).orElse(null);
+			if (loaded == null || loaded.getOrigin().getKind() != ModOrigin.Kind.PATH) return null;
+			boolean fromList = loaded.getOrigin().getPaths().stream().anyMatch(path -> installed.containsKey(path.getFileName().toString()));
+			return fromList ? null : "the server already has it";
+		} catch (IOException | RuntimeException e) {
+			return "its jar is broken";
 		}
-		ModContainer loaded = FabricLoader.getInstance().getModContainer(id).orElse(null);
-		if (loaded == null || loaded.getOrigin().getKind() != ModOrigin.Kind.PATH) return false;
-		return loaded.getOrigin().getPaths().stream().noneMatch(path -> installed.containsKey(path.getFileName().toString()));
+	}
+
+	/** The jar of exactly that release. Newer releases are ignored until the list names them. */
+	private static Optional<Download> fromGitHub(String source, String repository, String tag) throws Exception {
+		JsonObject release;
+		try {
+			release = JsonParser.parseString(new String(fetch("https://api.github.com/repos/" + repository + "/releases/tags/" + encode(tag),
+					10 << 20), StandardCharsets.UTF_8)).getAsJsonObject();
+		} catch (FileNotFoundException e) {
+			Core.LOGGER.warn("Skipping {}: there is no such public release on GitHub", source);
+			return Optional.empty();
+		}
+		List<JsonObject> jars = release.getAsJsonArray("assets").asList().stream().map(JsonElement::getAsJsonObject)
+				.filter(asset -> asset.get("name").getAsString().matches("(?i)(?!.*-(sources|dev|javadoc|api)\\.jar$).*\\.jar")).toList();
+		if (jars.size() > 1) {
+			// Releases often hold one jar per loader.
+			List<JsonObject> fabric = jars.stream().filter(asset -> asset.get("name").getAsString().toLowerCase(Locale.ROOT).contains("fabric")).toList();
+			if (!fabric.isEmpty()) jars = fabric;
+		}
+		if (jars.size() != 1) {
+			Core.LOGGER.warn("Skipping {}: the release must have exactly one mod jar, but it has {}", source, jars.size());
+			return Optional.empty();
+		}
+		JsonObject jar = jars.getFirst();
+		String digest = jar.has("digest") && !jar.get("digest").isJsonNull() ? jar.get("digest").getAsString() : "";
+		return Optional.of(new Download(source, jar.get("name").getAsString(), jar.get("browser_download_url").getAsString(),
+				"SHA-256", digest.startsWith("sha256:") ? digest.substring(7) : null));
 	}
 
 	/** The newest file of each mod and of everything those require. */
-	private static List<JsonObject> resolve(List<String> names) throws Exception {
+	private static List<Download> resolve(List<String> names) throws Exception {
 		String game = SharedConstants.getCurrentVersion().name();
-		Map<String, JsonObject> found = new HashMap<>();
+		Map<String, Download> found = new HashMap<>();
 		ArrayDeque<String[]> queue = new ArrayDeque<>();
 		for (String name : names) queue.add(new String[] {name, name});
 		while (!queue.isEmpty()) {
@@ -230,7 +286,9 @@ final class ModInstaller {
 				continue;
 			}
 			List<JsonObject> files = version.getAsJsonArray("files").asList().stream().map(JsonElement::getAsJsonObject).collect(Collectors.toList());
-			found.put(id, files.stream().filter(file -> file.get("primary").getAsBoolean()).findFirst().orElse(files.getFirst()));
+			JsonObject file = files.stream().filter(f -> f.get("primary").getAsBoolean()).findFirst().orElse(files.getFirst());
+			found.put(id, new Download(slug, file.get("filename").getAsString(), file.get("url").getAsString(),
+					"SHA-512", file.getAsJsonObject("hashes").get("sha512").getAsString()));
 			for (JsonElement element : version.getAsJsonArray("dependencies")) {
 				JsonObject needed = element.getAsJsonObject();
 				if (is(needed, "dependency_type", "required") && needed.has("project_id") && !needed.get("project_id").isJsonNull()) {

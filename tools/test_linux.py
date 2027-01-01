@@ -1,6 +1,6 @@
 """Runs the built jar in a real Fabric server on Linux and changes the mod list under it.
 
-python3 tools/test_linux.py JAVA FOLDER     FOLDER holds launcher.jar, fabric-api.jar, gametest.jar, keepopen.jar, isocommands.jar
+python3 tools/test_linux.py JAVA FOLDER PART     PART is modrinth or github, FOLDER holds launcher.jar, fabric-api.jar, gametest.jar, keepopen.jar, isocommands.jar
 Uses Minecraft's own test mode, which opens a temporary world.
 """
 import functools
@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-java, parts = sys.argv[1], Path(sys.argv[2])
+java, parts, part = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -41,7 +41,7 @@ class Run:
             if time.time() > end:
                 print(self.all[-6000:])
                 os.killpg(self.process.pid, signal.SIGKILL)
-                sys.exit(f"FAILED waiting for {what!r}")
+                sys.exit(f"FAILED {part} waiting for {what!r}")
             time.sleep(0.1)
         before, self.text = self.text.split(what, 1)
         return before
@@ -51,8 +51,8 @@ def ok(condition, what):
     if not condition:
         print(run.all[-6000:])
         os.killpg(run.process.pid, signal.SIGKILL)
-        sys.exit("FAILED: " + what)
-    print(f"OK ({time.time() - begin:.0f}s): {what}", flush=True)
+        sys.exit(f"FAILED {part}: " + what)
+    print(f"OK {part} ({time.time() - begin:.0f}s): {what}", flush=True)
 
 
 begin = time.time()
@@ -86,36 +86,45 @@ echo "SCRIPT SAW EXIT $?"
 
     run = Run(game)
     run.wait("SERVER OPEN", 110)
-    ok(set(processes()) == {"supervisor", "server"} and "can't be installed here" not in run.all, "the jar starts its helper by itself from a normal start script")
-    memory = processes()["supervisor"][1]
-    ok(memory < 120, f"the helper uses {memory} MB although the server preloads 1 GB")
-    change("# comment\nchunky\n")
-    run.wait("Restarting with these mods"), run.wait("SERVER OPEN")
-    ok(has("chunky") and "chunky" in run.all.split("LOADED")[-1] and len([m for m in mods() if "fabric-api" in m]) == 1, "Chunky installs, restarts and really loads, and the own Fabric API stays")
-    time.sleep(16)
-    ok("Restarting" not in run.text and not (game / "config/isocommands/mods/undo.txt").exists(), "then it stays up")
-
-    (game / "crash-with").write_text("lithium")
-    change("chunky\nlithium\nsodium\nfarmers-delight-refabricated\nno-such-mod-xyz123\n")
-    text = run.wait("putting the old ones back")
-    ok(all(part in text for part in ("doesn't run on servers", "every player would have to", "no mod called")), "typos and mods players would need are skipped")
-    run.wait("SERVER OPEN")
-    ok(has("chunky") and not has("lithium"), "a mod that crashes the server is taken out and the server comes back")
-    time.sleep(18)
-    ok("Restarting" not in run.text, "the broken list isn't tried again")
-    (game / "crash-with").unlink()
-    change("lithium\n")
-    run.wait("Restarting with these mods"), run.wait("SERVER OPEN")
-    ok(has("lithium") and not has("chunky"), "changing the list swaps the mods")
-    config = (game / "config/isocommands.json").read_text()
-    ok('"username": "Isaraiscool"' in config, "the username is filled in")
-
-    os.kill(processes()["supervisor"][0], signal.SIGTERM)
-    run.wait("SCRIPT SAW EXIT")
-    ok(not processes() and "Stopping server" in run.all[-8000:], "stopping it from outside shuts the server down cleanly")
-    (game / "config/isocommands.json").write_text(config.replace('"installMods": true', '"installMods": false'))
-    run = Run(game)
-    run.wait("SERVER OPEN")
-    ok(set(processes()) == {"server"}, "installMods false turns it off")
+    if part == "modrinth":
+        ok(set(processes()) == {"supervisor", "server"} and "can't be installed here" not in run.all, "the jar starts its helper by itself from a normal start script")
+        memory = processes()["supervisor"][1]
+        ok(memory < 120, f"the helper uses {memory} MB although the server preloads 1 GB")
+        config = (game / "config/isocommands.json").read_text()
+        ok('"username": "Isaraiscool"' in config, "the username is filled in")
+        change("# comment\nchunky\n")
+        run.wait("Restarting with these mods"), run.wait("SERVER OPEN")
+        ok(has("chunky") and "chunky" in run.all.split("LOADED")[-1] and len([m for m in mods() if "fabric-api" in m]) == 1, "Chunky installs, restarts and really loads, and the own Fabric API stays")
+        (game / "crash-with").write_text("lithium")
+        change("chunky\nlithium\nsodium\nfarmers-delight-refabricated\nno-such-mod-xyz123\n")
+        text = run.wait("putting the old ones back")
+        ok(all(p in text for p in ("doesn't run on servers", "every player would have to", "no mod called")), "typos and mods players would need are skipped")
+        run.wait("SERVER OPEN")
+        ok(has("chunky") and not has("lithium"), "a mod that crashes the server is taken out and the server comes back")
+        (game / "saved").unlink(missing_ok=True)
+        os.kill(processes()["supervisor"][0], signal.SIGTERM)
+        run.wait("SCRIPT SAW EXIT")
+        ok(not processes() and (game / "saved").exists(), "stopping it from outside waits until the server has saved")
+        (game / "config/isocommands.json").write_text(config.replace('"installMods": true', '"installMods": false'))
+        run = Run(game)
+        run.wait("SERVER OPEN")
+        ok(set(processes()) == {"server"}, "installMods false turns it off")
+    else:
+        good = "github:CaffeineMC/lithium@mc26.3-0.26.6\n"
+        change(good + "github:CaffeineMC/lithium@no-such-release\n")
+        text = run.wait("Restarting with these mods")
+        ok("no such public release" in text, "a wrong GitHub release is skipped")
+        run.wait("SERVER OPEN")
+        ok([m for m in mods() if "lithium" in m] == ["lithium-fabric-0.26.6+mc26.3.jar"] and "lithium" in run.all.split("LOADED")[-1], "a GitHub release installs, with the Fabric jar picked out of several")
+        time.sleep(16)
+        ok("Restarting" not in run.text and not (game / "config/isocommands/mods/undo.txt").exists(), "then it stays up")
+        change(good + "github:gnembon/fabric-carpet@v26.4.1\n")
+        run.wait("putting the old ones back"), run.wait("SERVER OPEN")
+        ok(has("lithium") and not has("carpet"), "a real mod for another Minecraft version is taken out and the server comes back")
+        time.sleep(18)
+        ok("Restarting" not in run.text, "the broken list isn't tried again")
+        change("chunky\n")
+        run.wait("Restarting with these mods"), run.wait("SERVER OPEN")
+        ok(has("chunky") and not has("lithium"), "changing the list swaps the mods")
     os.killpg(run.process.pid, signal.SIGKILL)
-print("ALL OK")
+print("ALL OK", part)

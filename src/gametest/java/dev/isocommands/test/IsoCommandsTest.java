@@ -27,6 +27,16 @@ public class IsoCommandsTest {
 		if (!ok) throw new IllegalStateException("FAILED: " + what);
 	}
 
+	/** Aims at the sky, so nothing is really hit. For anyone not allowed the rod does nothing special. */
+	private static boolean fires(ServerPlayer player) {
+		player.setXRot(-90);
+		ItemStack before = player.getMainHandItem();
+		player.setItemInHand(InteractionHand.MAIN_HAND, dev.isocommands.live.Orbital.rod(true));
+		var result = net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND);
+		player.setItemInHand(InteractionHand.MAIN_HAND, before);
+		return result == net.minecraft.world.InteractionResult.SUCCESS;
+	}
+
 	private static boolean blocked(ServerPlayer player) {
 		try {
 			player.level().getServer().getCommands().getDispatcher().execute("i heal", player.createCommandSourceStack());
@@ -86,7 +96,10 @@ public class IsoCommandsTest {
 		Live.config.allowTeleports = false;
 		run(friend, "i fly");
 		check(friend.getAbilities().mayfly && !owner.getAbilities().mayfly, "flying is separate");
+		check(!fires(other) && fires(friend), "only the main player and the whitelist can fire an orbital rod");
+		check(!tree.canUse(other.createCommandSourceStack()) && tree.canUse(friend.createCommandSourceStack()), "and only they can get one");
 		run(owner, "i whitelist remove " + friendName);
+		check(!fires(friend), "a removed friend's rod is a normal fishing rod");
 		check(blocked(friend) && !friend.getAbilities().mayfly, "a removed friend loses access and stops flying");
 		mock.level().getServer().getPlayerList().remove(mock);
 

@@ -18,6 +18,15 @@ public class KeepOpen implements ModInitializer {
 		} catch (java.io.IOException e) {
 			throw new java.io.UncheckedIOException(e);
 		}
+		// A normal server saves the world in a shutdown hook. Test mode has none, so stand in for it with a slow one.
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			java.util.concurrent.locks.LockSupport.parkNanos(3_000_000_000L);
+			try {
+				Files.writeString(Path.of("saved"), ""); // the log is already closed by now
+			} catch (java.io.IOException e) {
+				throw new java.io.UncheckedIOException(e);
+			}
+		}));
 		// Test mode runs ticks as fast as it can, so slow it down to normal.
 		ServerTickEvents.END_SERVER_TICK.register(server -> java.util.concurrent.locks.LockSupport.parkNanos(50_000_000));
 		System.out.println("LOADED " + FabricLoader.getInstance().getAllMods().stream().map(mod -> mod.getMetadata().getId()).sorted().toList());
