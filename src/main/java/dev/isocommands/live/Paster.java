@@ -84,14 +84,20 @@ public final class Paster {
 
 	public static String undo(ServerPlayer player) {
 		if (busy()) return "Still pasting, use cancel first";
-		if (lastPaste == null) return "Nothing to undo";
+		if (lastPaste == null || !mayTouch(player, lastPaste)) return "Nothing to undo";
 		job = new Job(lastPaste.level, lastPaste.origin, lastPaste.before, null, player, lastPaste.name);
 		lastPaste = null;
 		return "Undoing " + job.name;
 	}
 
-	public static String cancel() {
+	/** Your own paste, or anyone's for the main player. */
+	private static boolean mayTouch(ServerPlayer player, Job job) {
+		return Live.isMain(player) || job.player.getUUID().equals(player.getUUID());
+	}
+
+	public static String cancel(ServerPlayer player) {
 		if (!busy()) return "Nothing is being pasted";
+		if (job != null && !mayTouch(player, job)) return "Someone else is pasting";
 		loading = false;
 		if (job != null && job.before != null) lastPaste = job;
 		job = null;

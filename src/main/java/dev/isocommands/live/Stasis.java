@@ -1,5 +1,7 @@
 package dev.isocommands.live;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -14,7 +16,7 @@ import net.minecraft.world.item.component.CustomData;
 /** The pearl saves a spot. When the linked totem pops, its owner is pulled back to that spot. */
 public final class Stasis {
 	private static final String TAG = "iso_stasis";
-	private static ServerPlayer pending;
+	private static final List<ServerPlayer> PENDING = new ArrayList<>();
 
 	static String giveItems(ServerPlayer player) {
 		boolean fits = player.getInventory().add(item(Items.ENDER_PEARL, "Stasis Pearl"));
@@ -41,8 +43,7 @@ public final class Stasis {
 	/** Returns false if this is an ordinary item, so it should behave normally. */
 	static boolean use(ServerPlayer player, ItemStack stack) {
 		if (!Live.config.allowStasis || !stack.is(Items.ENDER_PEARL) || !isLinked(stack)) return false;
-		Live.config.stasis = Location.of(player);
-		Live.config.save();
+		Live.setStasis(player);
 		// The player's game already guessed that the pearl was thrown, so correct it.
 		player.containerMenu.sendAllDataToRemote();
 		player.sendSystemMessage(Component.literal("Stasis spot set"), true);
@@ -61,23 +62,29 @@ public final class Stasis {
 
 	/** Moving in the middle of a hit is unsafe, so wait for the end of this tick. */
 	public static void popped(ServerPlayer player) {
-		pending = player;
+		PENDING.add(player);
 	}
 
 	static void tick(MinecraftServer server) {
-		ServerPlayer player = pending;
-		pending = null;
-		if (player == null || !player.isAlive() || player.hasDisconnected()) return;
+		if (PENDING.isEmpty()) return;
+		List<ServerPlayer> players = List.copyOf(PENDING);
+		PENDING.clear();
+		players.forEach(Stasis::pullBack);
+	}
+
+	private static void pullBack(ServerPlayer player) {
+		if (!player.isAlive() || player.hasDisconnected()) return;
 		String reply = "No stasis spot set";
-		if (Live.config.stasis != null) {
+		Location spot = Live.stasis(player);
+		if (spot != null) {
 			player.stopRiding();
-			reply = Live.config.stasis.send(player) ? "Pulled back by your pearl" : "Couldn't reach your stasis spot";
+			reply = spot.send(player) ? "Pulled back by your pearl" : "Couldn't reach your stasis spot";
 			player.resetFallDistance();
 		}
 		player.sendSystemMessage(Component.literal(reply), true);
 	}
 
 	static void clear() {
-		pending = null;
+		PENDING.clear();
 	}
 }

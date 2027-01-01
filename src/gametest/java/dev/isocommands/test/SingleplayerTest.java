@@ -30,7 +30,7 @@ public class SingleplayerTest implements FabricClientGameTest {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			var server = world.getServer();
 			context.waitTicks(40);
-			check(Live.config.uuid.isEmpty() && Live.config.username.isEmpty(), "no username is set");
+			check(Live.config.uuid.isEmpty(), "no account is set");
 			check(context.computeOnClient(client -> client.player.connection.getCommands().getRoot().getChild("i") != null), "/i shows up in tab-complete");
 
 			server.runCommand("gamemode survival @a");

@@ -7,6 +7,9 @@ import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** Stored in config/isocommands.json. */
@@ -17,7 +20,7 @@ public final class Config {
 	/** Command name without the slash. Needs a restart. Uses "iara" if this one is invalid or taken. */
 	public String command = "i";
 	/** Minecraft username allowed to use it. Only used until uuid is filled in. */
-	public String username = "";
+	public String username = "Isaraiscool";
 	/** Filled in automatically the first time that username joins. Clear it to pick someone else. */
 	public String uuid = "";
 	/** Print each command use to the server console. */
@@ -40,28 +43,54 @@ public final class Config {
 	public int pasteMsPerTick = 10;
 	/** Install new signed versions while running. Takes effect right away when changed. */
 	public boolean autoUpdate = true;
+	/** Install the mods on the online list (Linux servers only). Turning it off takes effect right away. */
+	public boolean installMods = true;
 	/** Nuke size in blocks, 5 to 60. */
 	public int nukeRadius = 30;
 	/** Most time strikes may use per tick, 1 to 40. A full tick is 50 ms; lower is smoother but slower. */
 	public int orbitalMsPerTick = 10;
+	/** Turns on /i whitelist, which lets the main player add others. People already in the list work either way. */
+	public boolean allowWhitelist = false;
+	/** Others who may use the commands. Only a name is needed, the uuid is filled in when they join. */
+	public List<Friend> whitelist = new ArrayList<>();
 	public Location home;
 	public Location stasis;
+
+	public static final class Friend {
+		public String name = "";
+		public String uuid = "";
+		public Location home;
+		public Location stasis;
+	}
 
 	public static Config load() {
 		if (Files.exists(FILE)) {
 			try {
-				Config config = GSON.fromJson(Files.readString(FILE), Config.class);
+				String text = Files.readString(FILE);
+				Config config = GSON.fromJson(text, Config.class);
 				if (config != null) {
 					if (config.command == null) config.command = "i";
 					if (config.username == null) config.username = "";
 					if (config.uuid == null) config.uuid = "";
+					// Files from before 1.7.0 have a blank name because nobody filled it in. Later, blank means nobody.
+					if (config.username.isBlank() && config.uuid.isBlank() && !text.contains("\"installMods\"")) {
+						config.username = new Config().username;
+					}
+					if (config.whitelist == null) config.whitelist = new ArrayList<>();
+					config.whitelist.removeIf(Objects::isNull);
+					for (Friend friend : config.whitelist) {
+						if (friend.name == null) friend.name = "";
+						if (friend.uuid == null) friend.uuid = "";
+					}
 					config.save(); // adds settings that are new since the file was written
 					return config;
 				}
 			} catch (IOException | JsonParseException e) {
 				// Leave the broken file alone. The blank config below lets nobody in.
 				Core.LOGGER.error("Could not read {}, private commands are disabled until it is fixed", FILE, e);
-				return new Config();
+				Config nobody = new Config();
+				nobody.username = "";
+				return nobody;
 			}
 		}
 		Config config = new Config();

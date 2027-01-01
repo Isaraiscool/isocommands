@@ -63,7 +63,7 @@ public final class Live implements LivePart {
 
 	@Override
 	public void died(ServerPlayer player) {
-		if (isAllowed(player)) Commands.back = Location.of(player);
+		if (isAllowed(player)) Commands.BACK.put(player.getUUID(), Location.of(player));
 	}
 
 	/** For anyone else the special rod and pearl are just a fishing rod and a pearl. */
@@ -87,21 +87,97 @@ public final class Live implements LivePart {
 		BoostedItems.normalizeAll(inventory);
 	}
 
-	/** Locks the config to the account's UUID, so a later name change can't hand the commands to someone else. */
+	/** Locks each name to the account's UUID, so a later name change can't hand the commands to someone else. */
 	private static void claim(ServerPlayer player, MinecraftServer server) {
-		if (!config.uuid.isBlank() || config.username.isBlank() || !accountsAreVerified(server)) return;
-		if (!player.getGameProfile().name().equalsIgnoreCase(config.username.trim())) return;
-		config.uuid = player.getUUID().toString();
+		if (!accountsAreVerified(server)) return;
+		String name = player.getGameProfile().name();
+		String uuid = player.getUUID().toString();
+		boolean claimed = false;
+		if (config.uuid.isBlank() && name.equalsIgnoreCase(config.username.trim())) {
+			config.uuid = uuid;
+			claimed = true;
+		}
+		for (Config.Friend friend : config.whitelist) {
+			if (friend.uuid.isBlank() && name.equalsIgnoreCase(friend.name.trim())) {
+				friend.uuid = uuid;
+				claimed = true;
+			}
+		}
+		if (!claimed) return;
 		config.save();
 		server.getCommands().sendCommands(player);
 	}
 
+	/** The main player, or someone on the whitelist. */
 	public static boolean isAllowed(ServerPlayer player) {
+		return isMain(player) || friend(player) != null;
+	}
+
+	public static boolean isMain(ServerPlayer player) {
 		if (player == null) return false;
 		MinecraftServer server = player.level().getServer();
 		// In singleplayer, whoever opened the world. Always false on a dedicated server.
 		if (server.isSingleplayerOwner(player.nameAndId())) return true;
 		return accountsAreVerified(server) && player.getUUID().toString().equalsIgnoreCase(config.uuid.trim());
+	}
+
+	private static Config.Friend friend(ServerPlayer player) {
+		if (player == null || !accountsAreVerified(player.level().getServer())) return null;
+		String uuid = player.getUUID().toString();
+		for (Config.Friend friend : config.whitelist) {
+			if (uuid.equalsIgnoreCase(friend.uuid.trim())) return friend;
+		}
+		return null;
+	}
+
+	static Location home(ServerPlayer player) {
+		if (isMain(player)) return config.home;
+		Config.Friend friend = friend(player);
+		return friend == null ? null : friend.home;
+	}
+
+	static void setHome(ServerPlayer player) {
+		if (isMain(player)) config.home = Location.of(player);
+		else friend(player).home = Location.of(player);
+		config.save();
+	}
+
+	static Location stasis(ServerPlayer player) {
+		if (isMain(player)) return config.stasis;
+		Config.Friend friend = friend(player);
+		return friend == null ? null : friend.stasis;
+	}
+
+	static void setStasis(ServerPlayer player) {
+		if (isMain(player)) config.stasis = Location.of(player);
+		else friend(player).stasis = Location.of(player);
+		config.save();
+	}
+
+	static String addFriend(MinecraftServer server, String name) {
+		if (!name.matches("[\\w.-]{1,32}")) return "That isn't a Minecraft name";
+		if (config.whitelist.stream().anyMatch(friend -> friend.name.equalsIgnoreCase(name))) return name + " is already on the list";
+		Config.Friend friend = new Config.Friend();
+		friend.name = name;
+		config.whitelist.add(friend);
+		config.save();
+		ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+		if (online != null) claim(online, server);
+		return "Added " + name;
+	}
+
+	static String removeFriend(MinecraftServer server, String name) {
+		ServerPlayer online = server.getPlayerList().getPlayers().stream().filter(player -> {
+			Config.Friend friend = friend(player);
+			return friend != null && friend.name.equalsIgnoreCase(name);
+		}).findFirst().orElse(null);
+		if (!config.whitelist.removeIf(friend -> friend.name.equalsIgnoreCase(name))) return name + " isn't on the list";
+		config.save();
+		if (online != null && !isAllowed(online)) {
+			Commands.stopFly(online);
+			server.getCommands().sendCommands(online);
+		}
+		return "Removed " + name;
 	}
 
 	private static boolean accountsAreVerified(MinecraftServer server) {

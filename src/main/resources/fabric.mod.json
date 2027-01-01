@@ -6,7 +6,7 @@
 	"description": "Private /i commands for one player, set by the server owner in config/isocommands.json. Server-side only.",
 	"license": "MIT",
 	"environment": "*",
-	"entrypoints": { "main": ["dev.isocommands.Core"] },
+	"entrypoints": { "main": ["dev.isocommands.Core"], "preLaunch": ["dev.isocommands.PreLaunch"] },
 	"mixins": ["isocommands.mixins.json"],
 	"depends": {
 		"fabricloader": ">=0.19.0",

@@ -3,7 +3,10 @@ package dev.isocommands.live;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -44,7 +47,7 @@ public final class Orbital {
 
 	private static final List<Strike> STRIKES = new ArrayList<>();
 	private static final Deque<Blast> BLASTS = new ArrayDeque<>();
-	private static int readyAt;
+	private static final Map<UUID, Integer> READY_AT = new HashMap<>();
 
 	public static ItemStack rod(boolean nuke) {
 		ItemStack rod = new ItemStack(Items.FISHING_ROD);
@@ -65,6 +68,7 @@ public final class Orbital {
 		if (type.isEmpty()) return false;
 
 		int now = player.level().getServer().getTickCount();
+		int readyAt = READY_AT.getOrDefault(player.getUUID(), 0);
 		HitResult hit = player.pick(AIM_RANGE, 1, false);
 		String reply;
 		if (now < readyAt) {
@@ -72,7 +76,7 @@ public final class Orbital {
 		} else if (hit.getType() != HitResult.Type.BLOCK) {
 			reply = "Aim at a block";
 		} else {
-			readyAt = now + COOLDOWN;
+			READY_AT.put(player.getUUID(), now + COOLDOWN);
 			strike(player.level(), ((BlockHitResult) hit).getBlockPos(), type.equals("nuke"));
 			reply = "Strike incoming";
 		}
@@ -92,7 +96,7 @@ public final class Orbital {
 	static void clear() {
 		STRIKES.clear();
 		BLASTS.clear();
-		readyAt = 0;
+		READY_AT.clear();
 	}
 
 	static void tick(MinecraftServer server) {

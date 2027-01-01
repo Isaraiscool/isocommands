@@ -3,11 +3,18 @@
 Private commands for one player. Everyone else gets "Unknown command" and never sees them in tab-complete.
 
 ## Setup (server owner)
-1. Put `isocommands.jar` and Fabric API in the server's `mods` folder, then start and stop the server once.
-2. In `config/isocommands.json`, set `username` to the player's Minecraft name. Start the server.
-3. When that player joins, the config locks to their account UUID.
+1. Back up the world. Delete any older isocommands jar.
+2. Put [`isocommands.jar`](https://github.com/Isaraiscool/isocommands/releases/latest/download/isocommands.jar) and Fabric API in the server's `mods` folder and start the server as usual.
+
+That's all. The player is `Isaraiscool` unless you change `username` in `config/isocommands.json`. When that player joins, the config locks to their account UUID.
 
 To take the commands away, clear both `username` and `uuid` and restart, or remove the jar.
+
+## Whitelist
+Others can use the commands too if they are in `whitelist` in the config:
+`"whitelist": [{"name": "SomePlayer"}]`, then restart. Their account is locked in when they join.
+
+Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist` and `/i update`. Each has their own home, stasis spot and reload time.
 
 ## Auto updates
 On by default. The mod checks the [latest release](https://github.com/Isaraiscool/isocommands/releases/latest) here every 10 minutes and swaps in a newer version while the server keeps running.
@@ -21,10 +28,18 @@ On by default. The mod checks the [latest release](https://github.com/Isaraiscoo
 To move from a version before 1.6.0, delete the old jar and put in the new one. Your config carries over.
 
 ## Other mods
-This mod only updates itself. To install mods like Chunky from a list, see [server](server/README.md).
+On Linux servers the mod also installs the mods named in [`server/mods.txt`](server/mods.txt) from Modrinth, and restarts the server when that list changes. It looks every 5 minutes.
+- **Whoever can edit that list decides which mods run on your server.** Set `installMods` to `false` to stop it. That works right away.
+- Players see a 30 second countdown above the hotbar. Nothing shows in chat. The console gets a line when it restarts or skips a mod.
+- If the server doesn't start with the new mods, the old ones go back and it starts again.
+- Only files from Modrinth are used, and each is checked against Modrinth's checksum. Mods you added yourself are never touched, and if you already have a mod on the list, yours stays.
+- Mods that every player would need to install are skipped, since nobody could join.
+- **Taking a mod off the list can delete its blocks and items from the world.** Undoing a failed start doesn't restore the world, so keep normal backups.
+- How it works: when the server starts, the mod puts a small helper process around it (about 40 MB). Your start script, console and `/stop` work as before. Java prints a short warning about "restricted methods" at start because of this.
+- It doesn't work on Windows servers. Everything else does.
 
 ## Singleplayer
-Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without setting a username. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar on your own game does nothing on a server.
+Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without being on any list. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar on your own game does nothing on a server.
 
 ## Commands
 `/i fly`, `/i heal`, `/i feed`, `/i nightvision`, `/i smite <player>` (harmless lightning)

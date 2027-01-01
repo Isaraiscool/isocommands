@@ -46,6 +46,12 @@ public class IsoCommandsTest {
 			Config old = Config.load();
 			String text = java.nio.file.Files.readString(file);
 			check(old.username.equals("OldName") && old.logUses && old.allowItems && !old.allowTeleports, "old config keeps its values");
+			java.nio.file.Files.writeString(file, "{\"username\":\"\",\"uuid\":\"\"}");
+			check(Config.load().username.equals("Isaraiscool"), "a blank name from an old version is filled in");
+			java.nio.file.Files.writeString(file, "{\"username\":\"\",\"uuid\":\"\",\"installMods\":true}");
+			check(Config.load().username.isEmpty(), "a name the owner cleared stays cleared");
+			java.nio.file.Files.writeString(file, "{broken");
+			check(Config.load().username.isEmpty(), "a broken config lets nobody in");
 			check(text.contains("OldName") && text.contains("\"allowStasis\": true"), "old config gains new settings");
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException(e);
@@ -56,6 +62,33 @@ public class IsoCommandsTest {
 		check(blocked(owner) != helper.getLevel().getServer().usesAuthentication(), "unverified accounts are refused");
 		Live.config.allowOfflineMode = true;
 		check(blocked(other), "other players are refused");
+		var tree = owner.level().getServer().getCommands().getDispatcher().getRoot().getChild("i");
+		check(!tree.getChild("whitelist").canUse(owner.createCommandSourceStack()), "/i whitelist is off by default");
+		Live.config.allowWhitelist = true;
+		ServerPlayer mock = helper.makeMockServerPlayerInLevel();
+		String friendName = mock.getGameProfile().name();
+		// Other tests add players with the same name, so use the one the server finds.
+		ServerPlayer friend = mock.level().getServer().getPlayerList().getPlayerByName(friendName);
+		friend.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); // creative can always fly
+		check(blocked(friend), "a friend is refused before being added");
+		run(owner, "i whitelist add " + friendName);
+		check(!blocked(friend) && blocked(other), "only the added friend gets in");
+		check(Config.load().whitelist.getFirst().uuid.equals(friend.getUUID().toString()), "the friend is saved with their account id");
+		check(!tree.getChild("whitelist").canUse(friend.createCommandSourceStack()) && !tree.getChild("update").canUse(friend.createCommandSourceStack()),
+				"friends can't add people or update");
+		Live.config.allowTeleports = true;
+		owner.setPos(10, 100, 10);
+		run(owner, "i sethome");
+		friend.setPos(20, 110, 20);
+		check(Live.config.whitelist.getFirst().home == null, "a friend has no home yet");
+		run(friend, "i sethome");
+		check(Live.config.home.x() == 10 && Live.config.whitelist.getFirst().home.x() == 20, "homes are separate");
+		Live.config.allowTeleports = false;
+		run(friend, "i fly");
+		check(friend.getAbilities().mayfly && !owner.getAbilities().mayfly, "flying is separate");
+		run(owner, "i whitelist remove " + friendName);
+		check(blocked(friend) && !friend.getAbilities().mayfly, "a removed friend loses access and stops flying");
+		mock.level().getServer().getPlayerList().remove(mock);
 
 		owner.setHealth(3);
 		run(owner, "i heal");

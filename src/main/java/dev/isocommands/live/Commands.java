@@ -11,9 +11,16 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.isocommands.Updater;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceArgument;
 import net.minecraft.commands.arguments.item.ItemArgument;
@@ -33,8 +40,8 @@ import net.minecraft.world.level.block.Rotation;
 /** To add a command: write a method that returns the reply, then add one line in register(). */
 public final class Commands {
 	static String root = "i";
-	static Location back;
-	private static boolean fly;
+	static final Map<UUID, Location> BACK = new HashMap<>();
+	private static final Set<UUID> FLYING = new HashSet<>();
 
 	private interface Action {
 		String run(ServerPlayer player, CommandContext<CommandSourceStack> context) throws CommandSyntaxException;
@@ -50,7 +57,18 @@ public final class Commands {
 		// requires() hides the command completely (tab-complete too) from everyone else.
 		dispatcher.register(literal(root)
 				.requires(source -> Live.isAllowed(source.getPlayer()))
-				.then(command("update", Commands::update))
+				.then(command("update", Commands::update).requires(source -> Live.isMain(source.getPlayer())))
+				.then(literal("whitelist").requires(source -> Live.config.allowWhitelist && Live.isMain(source.getPlayer()))
+						.then(command("list", Commands::listFriends))
+						.then(literal("add").then(argument("name", StringArgumentType.word())
+								.suggests((context, builder) -> SharedSuggestionProvider.suggest(context.getSource().getOnlinePlayerNames(), builder))
+								.executes(context -> run(context, (player, ctx) ->
+										Live.addFriend(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"))))))
+						.then(literal("remove").then(argument("name", StringArgumentType.word())
+								.suggests((context, builder) -> SharedSuggestionProvider.suggest(
+										Live.config.whitelist.stream().map(friend -> friend.name), builder))
+								.executes(context -> run(context, (player, ctx) ->
+										Live.removeFriend(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))))
 				.then(command("fly", Commands::fly))
 				.then(command("heal", Commands::heal))
 				.then(command("feed", Commands::feed))
@@ -76,7 +94,7 @@ public final class Commands {
 				.then(literal("schem").requires(source -> Live.config.allowSchematics)
 						.then(command("list", Commands::listSchematics))
 						.then(command("undo", (player, context) -> Paster.undo(player)))
-						.then(command("cancel", (player, context) -> Paster.cancel()))
+						.then(command("cancel", (player, context) -> Paster.cancel(player)))
 						.then(literal("paste").then(argument("name", StringArgumentType.string())
 								.suggests((context, builder) -> {
 									Schematic.names().stream().map(StringArgumentType::escapeIfRequired)
@@ -129,21 +147,32 @@ public final class Commands {
 	}
 
 	private static String fly(ServerPlayer player, CommandContext<CommandSourceStack> context) {
-		fly = !(fly && player.getAbilities().mayfly);
-		if (fly) {
-			player.getAbilities().mayfly = true;
-		} else {
-			player.gameMode.getGameModeForPlayer().updatePlayerAbilities(player.getAbilities());
+		boolean fly = !(FLYING.contains(player.getUUID()) && player.getAbilities().mayfly);
+		if (!fly) {
+			stopFly(player);
+			return "Fly off";
 		}
+		FLYING.add(player.getUUID());
+		restoreFly(player);
+		return "Fly on";
+	}
+
+	static void stopFly(ServerPlayer player) {
+		if (!FLYING.remove(player.getUUID())) return;
+		player.gameMode.getGameModeForPlayer().updatePlayerAbilities(player.getAbilities());
 		player.onUpdateAbilities();
-		return fly ? "Fly on" : "Fly off";
 	}
 
 	/** Dying or rejoining resets flight, so put it back. */
 	static void restoreFly(ServerPlayer player) {
-		if (!fly) return;
+		if (!FLYING.contains(player.getUUID())) return;
 		player.getAbilities().mayfly = true;
 		player.onUpdateAbilities();
+	}
+
+	private static String listFriends(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		if (Live.config.whitelist.isEmpty()) return "Nobody else can use /" + root;
+		return Live.config.whitelist.stream().map(friend -> friend.name).collect(Collectors.joining(", "));
 	}
 
 	private static String heal(ServerPlayer player, CommandContext<CommandSourceStack> context) {
@@ -165,17 +194,18 @@ public final class Commands {
 	}
 
 	private static String setHome(ServerPlayer player, CommandContext<CommandSourceStack> context) {
-		Live.config.home = Location.of(player);
-		Live.config.save();
+		Live.setHome(player);
 		return "Home set";
 	}
 
 	private static String home(ServerPlayer player, CommandContext<CommandSourceStack> context) {
-		if (Live.config.home == null) return "No home yet, use /" + root + " sethome";
-		return teleport(player, Live.config.home, "Welcome home");
+		Location home = Live.home(player);
+		if (home == null) return "No home yet, use /" + root + " sethome";
+		return teleport(player, home, "Welcome home");
 	}
 
 	private static String back(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		Location back = BACK.get(player.getUUID());
 		if (back == null) return "Nowhere to go back to";
 		return teleport(player, back, "Sent back");
 	}
@@ -183,7 +213,7 @@ public final class Commands {
 	private static String teleport(ServerPlayer player, Location target, String reply) {
 		Location from = Location.of(player);
 		if (!target.send(player)) return "Couldn't teleport there";
-		back = from;
+		BACK.put(player.getUUID(), from);
 		return reply;
 	}
 
