@@ -5,6 +5,8 @@ import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
@@ -39,4 +41,11 @@ public interface LivePart {
 	void totemPopped(ServerPlayer player);
 
 	void droppingAll(Inventory inventory);
+
+	void entityLoaded(Entity entity);
+
+	/** attacker is null for things like falling. */
+	boolean allowDamage(LivingEntity victim, Entity attacker);
+
+	boolean allowDeath(LivingEntity entity);
 }

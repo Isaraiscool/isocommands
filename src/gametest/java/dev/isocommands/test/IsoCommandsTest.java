@@ -29,9 +29,13 @@ public class IsoCommandsTest {
 
 	/** Aims at the sky, so nothing is really hit. For anyone not allowed the rod does nothing special. */
 	private static boolean fires(ServerPlayer player) {
+		return fires(player, false);
+	}
+
+	private static boolean fires(ServerPlayer player, boolean nuke) {
 		player.setXRot(-90);
 		ItemStack before = player.getMainHandItem();
-		player.setItemInHand(InteractionHand.MAIN_HAND, dev.isocommands.live.Orbital.rod(true));
+		player.setItemInHand(InteractionHand.MAIN_HAND, dev.isocommands.live.Orbital.rod(nuke));
 		var result = net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.invoker().interact(player, player.level(), InteractionHand.MAIN_HAND);
 		player.setItemInHand(InteractionHand.MAIN_HAND, before);
 		return result == net.minecraft.world.InteractionResult.SUCCESS;
@@ -138,6 +142,13 @@ public class IsoCommandsTest {
 		check(friend.getAbilities().mayfly && !owner.getAbilities().mayfly, "flying is separate");
 		check(!fires(other) && fires(friend), "only the main player and the whitelist can fire an orbital rod");
 		check(!tree.canUse(other.createCommandSourceStack()) && tree.canUse(friend.createCommandSourceStack()), "and only they can get one");
+		boolean nuke = dev.isocommands.live.Orbital.nuke;
+		for (boolean has : new boolean[] {false, true}) {
+			dev.isocommands.live.Orbital.nuke = has;
+			check(tree.getChild("orbital").getChild("nuke").canUse(owner.createCommandSourceStack()) == has && fires(owner, true) == has,
+					"the nuke only exists in the copy that has it: " + has);
+		}
+		dev.isocommands.live.Orbital.nuke = nuke;
 		run(owner, "i whitelist remove " + friendName);
 		check(!fires(friend), "a removed friend's rod is a normal fishing rod");
 		check(blocked(friend) && !friend.getAbilities().mayfly, "a removed friend loses access and stops flying");
@@ -180,7 +191,7 @@ public class IsoCommandsTest {
 		check(owner.getMainHandItem().getEnchantments().entrySet().stream().anyMatch(e -> e.getIntValue() == 10), "enchant");
 		run(owner, "i enchant sharpness 0");
 		check(owner.getMainHandItem().getEnchantments().isEmpty(), "remove enchant");
-		run(owner, "i orbital nuke");
+		run(owner, "i orbital stab");
 		check(owner.getInventory().countItem(Items.FISHING_ROD) == 1, "orbital rod");
 
 		// On death the rod, /i enchants and special /i give items turn normal. Real enchants stay.
@@ -203,7 +214,7 @@ public class IsoCommandsTest {
 		check(inventory.contains(stack -> ItemStack.matches(stack, new ItemStack(Items.BOW))), "bow becomes plain");
 		// And through the real drop path, which is where the mixin hooks in.
 		inventory.clearContent();
-		run(owner, "i orbital nuke");
+		run(owner, "i orbital stab");
 		owner.setPos(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1, 2, 1)));
 		inventory.dropAll();
 		var drops = owner.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, owner.getBoundingBox().inflate(5));

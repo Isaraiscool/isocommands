@@ -3,10 +3,8 @@ package dev.isocommands.live;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -14,6 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -29,12 +28,16 @@ import net.minecraft.world.phys.HitResult;
  * falling TNT is only for show, and the real blasts run from a queue with a time limit per tick.
  */
 public final class Orbital {
+	/** Only in the copy made by tools/nuke_copy.py. Live updates keep whichever one is installed. */
+	public static boolean nuke = FabricLoader.getInstance().getModContainer("isocommands").orElseThrow()
+			.getMetadata().containsCustomValue("isocommands:nuke");
 	private static final String TAG = "iso_orbital";
 	private static final int AIM_RANGE = 256;
 	private static final int DROP_HEIGHT = 60;
 	private static final int FALL_TICKS = 70;
 	private static final int STAB_DELAY = 20;
-	private static final int COOLDOWN = 100;
+	/** Falling TNT in the air at once, over all strikes. Firing many rods quickly must not flood the server. */
+	private static final int MAX_SHOW = 1000;
 
 	private record Strike(int tick, ServerLevel level, BlockPos pos, boolean nuke, List<PrimedTnt> show) {}
 	/** SURFACE as y means "wherever the ground is when this goes off", so later passes dig deeper. */
@@ -43,11 +46,10 @@ public final class Orbital {
 	private static final int NUKE_PASSES = 3;
 	private static final int NUKE_SPACING = 4;
 	private static final float NUKE_POWER = 8;
-	private static final float STAB_POWER = 4;
+	private static final float STAB_POWER = 5;
 
 	private static final List<Strike> STRIKES = new ArrayList<>();
 	private static final Deque<Blast> BLASTS = new ArrayDeque<>();
-	private static final Map<UUID, Integer> READY_AT = new HashMap<>();
 
 	public static ItemStack rod(boolean nuke) {
 		ItemStack rod = new ItemStack(Items.FISHING_ROD);
@@ -65,18 +67,16 @@ public final class Orbital {
 		CustomData data = stack.get(DataComponents.CUSTOM_DATA);
 		if (!stack.is(Items.FISHING_ROD) || data == null) return false;
 		String type = data.copyTag().getString(TAG).orElse("");
-		if (type.isEmpty()) return false;
+		if (type.isEmpty() || type.equals("nuke") && !nuke) return false;
 
-		int now = player.level().getServer().getTickCount();
-		int readyAt = READY_AT.getOrDefault(player.getUUID(), 0);
 		HitResult hit = player.pick(AIM_RANGE, 1, false);
 		String reply;
-		if (now < readyAt) {
-			reply = "Reloading, " + ((readyAt - now + 19) / 20) + "s";
-		} else if (hit.getType() != HitResult.Type.BLOCK) {
+		if (hit.getType() != HitResult.Type.BLOCK) {
 			reply = "Aim at a block";
 		} else {
-			READY_AT.put(player.getUUID(), now + COOLDOWN);
+			EquipmentSlot hand = stack == player.getMainHandItem() ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+			player.onEquippedItemBroken(stack, hand); // the normal break sound and pieces
+			stack.shrink(1);
 			strike(player.level(), ((BlockHitResult) hit).getBlockPos(), type.equals("nuke"));
 			reply = "Strike incoming";
 		}
@@ -96,7 +96,6 @@ public final class Orbital {
 	static void clear() {
 		STRIKES.clear();
 		BLASTS.clear();
-		READY_AT.clear();
 	}
 
 	static void tick(MinecraftServer server) {
@@ -125,15 +124,18 @@ public final class Orbital {
 		level.explode(null, blast.x + 0.5, y, blast.z + 0.5, blast.power, Level.ExplosionInteraction.TNT);
 	}
 
-	private static int radius() {
-		return Math.clamp(Live.config.nukeRadius, 5, 60);
+	private static int rings() {
+		return Math.clamp(Live.config.nukeRings, 1, 15);
 	}
 
+	/** One falling ring for each ring of blasts. */
 	private static List<PrimedTnt> dropShowTnt(ServerLevel level, BlockPos pos) {
 		List<PrimedTnt> show = new ArrayList<>();
-		for (int ring = 1; ring <= 4; ring++) {
+		int room = MAX_SHOW - STRIKES.stream().mapToInt(strike -> strike.show.size()).sum();
+		for (int ring = 1; ring <= rings(); ring++) {
 			int count = ring * 12;
-			double speed = radius() * 0.05 * ring / 4;
+			if (show.size() + count > room) break;
+			double speed = ring * NUKE_SPACING * 0.05;
 			for (int i = 0; i < count; i++) {
 				double angle = 2 * Math.PI * i / count;
 				PrimedTnt tnt = new PrimedTnt(level, pos.getX() + 0.5, pos.getY() + DROP_HEIGHT, pos.getZ() + 0.5, null);
@@ -150,7 +152,8 @@ public final class Orbital {
 	private static void queueNuke(ServerLevel level, BlockPos pos) {
 		for (int pass = 0; pass < NUKE_PASSES; pass++) {
 			BLASTS.add(new Blast(level, pos.getX(), SURFACE, pos.getZ(), NUKE_POWER));
-			for (int radius = NUKE_SPACING; radius <= radius(); radius += NUKE_SPACING) {
+			for (int ring = 1; ring <= rings(); ring++) {
+				int radius = ring * NUKE_SPACING;
 				int count = (int) (2 * Math.PI * radius / NUKE_SPACING);
 				for (int i = 0; i < count; i++) {
 					double angle = 2 * Math.PI * i / count;

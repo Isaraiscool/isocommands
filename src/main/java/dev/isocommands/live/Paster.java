@@ -1,7 +1,9 @@
 package dev.isocommands.live;
 
+import dev.isocommands.ClientFiles;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
@@ -27,6 +29,8 @@ public final class Paster {
 	private static Job job;
 	private static Job lastPaste;
 	private static boolean loading;
+	/** Goes up with every load or cancel, so a cancelled one that arrives late is ignored. */
+	private static int loadId;
 
 	private static final class Job {
 		final ServerLevel level;
@@ -59,27 +63,38 @@ public final class Paster {
 	public static String paste(ServerPlayer player, String name, Rotation rotation, boolean air) {
 		if (busy()) return "Still busy with the last one, or use cancel";
 		loading = true;
+		int id = ++loadId;
 		ServerLevel level = player.level();
 		BlockPos origin = player.blockPosition();
-		CompletableFuture.supplyAsync(() -> {
+		CompletableFuture<byte[]> upload = canUpload(player) ? ClientFiles.read(player, name) : CompletableFuture.completedFuture(new byte[0]);
+		upload.thenApplyAsync(file -> {
 			try {
-				Schematic blocks = Schematic.load(name, rotation, air);
+				Schematic blocks = file.length == 0 ? Schematic.load(name, rotation, air) : Schematic.read(name, file, rotation, air);
 				return new Job(level, origin, blocks, new Schematic(blocks.sizeX, blocks.sizeY, blocks.sizeZ), player, name);
 			} catch (IOException e) {
 				throw new IllegalStateException(e.getMessage(), e);
 			}
 		}, Util.backgroundExecutor()).whenCompleteAsync((loaded, error) -> {
-			if (!loading) return; // cancelled meanwhile
+			if (!loading || id != loadId) return; // cancelled meanwhile
 			loading = false;
 			if (error != null) {
 				Throwable cause = error.getCause() == null ? error : error.getCause();
-				tell(player, "Couldn't load " + name + ": " + cause.getMessage());
+				tell(player, "Couldn't load " + name + ": " + (cause instanceof TimeoutException ? "your game took too long to send it" : cause.getMessage()));
 				return;
 			}
 			job = loaded;
 			tell(player, "Pasting " + name + " (" + loaded.blocks.sizeX + "x" + loaded.blocks.sizeY + "x" + loaded.blocks.sizeZ + ")");
 		}, level.getServer());
 		return "Loading " + name;
+	}
+
+	static boolean canUpload(ServerPlayer player) {
+		return Live.config.allowSchematicUploads && ClientFiles.canAsk(player);
+	}
+
+	/** Where the last finished paste starts, or null. */
+	public static BlockPos lastCorner() {
+		return lastPaste == null ? null : lastPaste.origin;
 	}
 
 	public static String undo(ServerPlayer player) {

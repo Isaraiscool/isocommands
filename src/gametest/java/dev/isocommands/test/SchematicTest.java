@@ -178,7 +178,7 @@ public class SchematicTest {
 		return pos;
 	}
 
-	@GameTest(maxTicks = 3000)
+	@GameTest(maxTicks = 9000)
 	public void schematics(GameTestHelper helper) throws IOException {
 		writeFiles();
 		ServerLevel level = helper.getLevel();

@@ -34,13 +34,13 @@ public class StasisTest {
 		player.hurtServer(player.level(), player.damageSources().generic(), 1000);
 	}
 
-	@GameTest(maxTicks = 3000)
+	@GameTest(maxTicks = 9000)
 	public void stasis(GameTestHelper helper) {
 		ServerPlayer player = helper.makeMockServerPlayerInLevel();
 		player.setGameMode(GameType.SURVIVAL);
 		Vec3 spot = helper.absoluteVec(new Vec3(1, 2, 1));
 		Vec3 far = spot.add(40, 0, 0);
-		ItemStack[] linked = new ItemStack[1];
+		ItemStack[] linked = new ItemStack[2];
 
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(OrbitalTest.done, "orbital test first"))
 				.thenWaitUntil(() -> helper.assertTrue(player.connection.hasClientLoaded(), "player loaded"))
@@ -83,8 +83,27 @@ public class StasisTest {
 					check(player.isAlive() && player.getOffhandItem().isEmpty(), "linked totem pops");
 				}).thenIdle(25).thenExecute(() -> {
 					check(player.position().distanceTo(spot) < 3, "linked totem pulls back, at " + player.position());
+					player.getInventory().clearContent();
+					try {
+						player.level().getServer().getCommands().getDispatcher().execute("i neverdie", player.createCommandSourceStack());
+					} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+						throw new IllegalStateException(e);
+					}
+					linked[1] = take(player, Items.TOTEM_OF_UNDYING);
+					player.setItemInHand(InteractionHand.OFF_HAND, linked[1].copy());
+				}).thenIdle(25).thenExecute(() -> {
+					kill(player);
+					check(player.isAlive() && ItemStack.matches(player.getOffhandItem(), linked[1]), "never dying totem stays");
+				}).thenIdle(25).thenExecute(() -> {
+					kill(player);
+					check(player.isAlive() && ItemStack.matches(player.getOffhandItem(), linked[1]), "and works again");
+				}).thenIdle(25).thenExecute(() -> { // a second hit right away would be ignored
 					Live.config.uuid = "";
 					player.setPos(far);
+					player.setItemInHand(InteractionHand.OFF_HAND, linked[1].copy());
+					kill(player);
+					check(player.isAlive() && player.getOffhandItem().isEmpty(), "never dying is a normal totem for anyone else");
+				}).thenIdle(25).thenExecute(() -> {
 					player.setItemInHand(InteractionHand.OFF_HAND, linked[0].copy());
 					kill(player);
 				}).thenIdle(25).thenExecute(() -> {

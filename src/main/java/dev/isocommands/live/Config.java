@@ -33,12 +33,18 @@ public final class Config {
 	public boolean allowTeleports = false;
 	/** Turns on the stasis pearl and totem. They teleport the player when the totem pops. */
 	public boolean allowStasis = true;
+	/** Turns on the totem that is never used up. */
+	public boolean allowNeverDie = true;
+	/** Turns on the horn that summons 20 Nulls. */
+	public boolean allowNulls = true;
 	/** Turns on the orbital strike rods. */
 	public boolean allowOrbital = true;
 	/** Turns on /i give and /i enchant. */
 	public boolean allowItems = true;
 	/** Turns on /i schem. */
 	public boolean allowSchematics = true;
+	/** Players can paste schematics from their own computer. Off means only the ones in the server's folder. */
+	public boolean allowSchematicUploads = true;
 	/** Biggest schematic allowed, counting air (width x height x length). */
 	public int maxPasteVolume = 5_000_000;
 	/** Most time pasting may use per tick, 1 to 40. */
@@ -47,8 +53,8 @@ public final class Config {
 	public boolean autoUpdate = true;
 	/** Install the mods on the online list (Linux servers only). Turning it off takes effect right away. */
 	public boolean installMods = true;
-	/** Nuke size in blocks, 5 to 60. */
-	public int nukeRadius = 30;
+	/** Nuke size, 1 to 15 rings. Each ring makes it 4 blocks wider on every side. */
+	public int nukeRings = 10;
 	/** Most time strikes may use per tick, 1 to 40. A full tick is 50 ms; lower is smoother but slower. */
 	public int orbitalMsPerTick = 10;
 	/** Turns on /i whitelist, which lets the main player add others. People already in the list work either way. */

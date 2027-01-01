@@ -22,12 +22,13 @@ import net.minecraft.world.level.block.Blocks;
 public class OrbitalTest {
 	private static final int TOP = 20;
 	private static long tickStart;
-	private static double worst;
+	static double worst;
 	private static double total;
 	static boolean done;
 	public static int finished;
 
 	static {
+		Orbital.nuke = true;
 		ServerTickEvents.START_SERVER_TICK.register(server -> tickStart = System.nanoTime());
 		// Last phase, so the mod's own end-of-tick work is included in the time.
 		var last = net.minecraft.resources.Identifier.fromNamespaceAndPath("isocommands-test", "last");
@@ -68,7 +69,7 @@ public class OrbitalTest {
 		System.out.printf("LAG %s: slowest tick %.0f ms, total %.0f ms, %d blocks broken%n", name, worst, total, broken(level, centre));
 	}
 
-	@GameTest(maxTicks = 1200)
+	@GameTest(maxTicks = 9000)
 	public void strikes(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		BlockPos origin = helper.absolutePos(BlockPos.ZERO);
@@ -84,20 +85,37 @@ public class OrbitalTest {
 			reset();
 			fireRod(level, at[1], true);
 		});
-		helper.runAfterDelay(600, () -> {
+		helper.runAfterDelay(700, () -> {
 			report("our nuke", level, at[1]);
 			if (Orbital.busy() || broken(level, at[1]) < broken(level, at[0]) * 0.7) throw new IllegalStateException("nuke did not finish");
 			reset();
 			originalStab(level, at[2]);
 		});
-		helper.runAfterDelay(640, () -> {
+		helper.runAfterDelay(740, () -> {
 			report("original stab", level, at[2]);
 			reset();
 			fireRod(level, at[3], false);
 		});
-		helper.runAfterDelay(800, () -> {
+		helper.runAfterDelay(900, () -> {
 			report("our stab", level, at[3]);
 			if (Orbital.busy() || !level.isEmptyBlock(at[3].below(15))) throw new IllegalStateException("stab did not drill");
+			reset();
+			// No cooldown, so this is the worst a player can do: several rods at once.
+			FakePlayer owner = FakePlayer.get(level, new GameProfile(UUID.fromString(Live.config.uuid), "OrbitalOwner"));
+			for (int i = 0; i < 5; i++) {
+				owner.setItemInHand(InteractionHand.MAIN_HAND, Orbital.rod(true));
+				owner.setPos(at[0].getX() + 0.5, at[0].getY() + 30, at[0].getZ() + 0.5);
+				owner.setXRot(90);
+				UseItemCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND);
+				if (!owner.getMainHandItem().isEmpty()) throw new IllegalStateException("rod " + i + " had to wait");
+			}
+			int falling = level.getEntitiesOfClass(PrimedTnt.class, new net.minecraft.world.phys.AABB(at[0]).inflate(100)).size();
+			if (falling < 600 || falling > 1000) throw new IllegalStateException(falling + " TNT in the air");
+			System.out.println("LAG " + falling + " TNT falling for 5 nukes");
+		});
+		helper.runAfterDelay(2600, () -> {
+			report("5 nukes at once", level, at[0]);
+			if (Orbital.busy()) throw new IllegalStateException("5 nukes did not finish");
 			done = true;
 			finished++;
 			helper.succeed();
@@ -118,6 +136,7 @@ public class OrbitalTest {
 		Live.config.uuid = owner.getUUID().toString();
 		UseItemCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND);
 		if (!Orbital.busy()) throw new IllegalStateException("rod did not fire");
+		if (!owner.getMainHandItem().isEmpty()) throw new IllegalStateException("rod did not break");
 	}
 
 	// The two methods below are Equitice's originals (MIT), kept only for comparison.

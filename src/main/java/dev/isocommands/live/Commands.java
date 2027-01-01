@@ -10,6 +10,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.isocommands.ClientFiles;
 import dev.isocommands.Updater;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,7 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -86,7 +89,7 @@ public final class Commands {
 				.then(command("home", Commands::home).requires(source -> Live.config.allowTeleports))
 				.then(command("back", Commands::back).requires(source -> Live.config.allowTeleports))
 				.then(literal("orbital").requires(source -> Live.config.allowOrbital)
-						.then(command("nuke", (player, context) -> giveRod(player, true)))
+						.then(command("nuke", (player, context) -> giveRod(player, true)).requires(source -> Orbital.nuke))
 						.then(command("stab", (player, context) -> giveRod(player, false))))
 				.then(literal("give").requires(source -> Live.config.allowItems)
 						.then(argument("item", ItemArgument.item(registries))
@@ -105,16 +108,19 @@ public final class Commands {
 						.then(command("undo", (player, context) -> Paster.undo(player)))
 						.then(command("cancel", (player, context) -> Paster.cancel(player)))
 						.then(literal("paste").then(argument("name", StringArgumentType.string())
-								.suggests((context, builder) -> {
-									Schematic.names().stream().map(StringArgumentType::escapeIfRequired)
+								.suggests((context, builder) -> allSchematics(context.getSource().getPlayerOrException()).thenCompose(names -> {
+									names.stream().map(StringArgumentType::escapeIfRequired)
 											.filter(name -> name.toLowerCase().contains(builder.getRemainingLowerCase().replace("\"", "")))
 											.forEach(builder::suggest);
 									return builder.buildFuture();
-								})
+								}))
 								.executes(context -> run(context, (player, ctx) -> paste(player, ctx, 0, false)))
 								.then(rotation("0", 0)).then(rotation("90", 1)).then(rotation("180", 2)).then(rotation("270", 3)))))
 				.then(command("stasis", (player, context) -> Stasis.giveItems(player))
 						.requires(source -> Live.config.allowStasis))
+				.then(command("neverdie", (player, context) -> Stasis.giveNeverDie(player)).requires(source -> Live.config.allowNeverDie))
+				.then(command("nulls", (player, context) -> player.getInventory().add(Nulls.horn(player.registryAccess()))
+						? "Look at someone and blow the horn" : "Your inventory is full").requires(source -> Live.config.allowNulls))
 				.then(literal("smite").then(argument("player", EntityArgument.player())
 						.executes(context -> run(context, Commands::smite)))));
 		return root;
@@ -146,8 +152,17 @@ public final class Commands {
 	}
 
 	private static String listSchematics(ServerPlayer player, CommandContext<CommandSourceStack> context) {
-		List<String> names = Schematic.names();
-		return names.isEmpty() ? "No schematics yet. They go in config/isocommands/schematics on the server" : String.join(", ", names);
+		allSchematics(player).thenAcceptAsync(names -> player.sendSystemMessage(Component.literal(names.isEmpty()
+				? "No schematics yet. Save one with Litematica, or put it in the schematics folder of your own game"
+				: String.join(", ", names))), player.level().getServer());
+		return "Your schematics:";
+	}
+
+	/** The ones in the player's own game, then the ones on the server. */
+	private static CompletableFuture<List<String>> allSchematics(ServerPlayer player) {
+		List<String> here = Schematic.names();
+		if (!Paster.canUpload(player)) return CompletableFuture.completedFuture(here);
+		return ClientFiles.list(player).thenApply(theirs -> Stream.concat(theirs.stream(), here.stream()).distinct().toList());
 	}
 
 	private static String update(ServerPlayer player, CommandContext<CommandSourceStack> context) {

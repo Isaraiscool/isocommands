@@ -13,6 +13,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
@@ -30,7 +31,7 @@ import org.slf4j.LoggerFactory;
 public final class Core implements ModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("isocommands");
 	/** An update only installs itself if it was built for the same number. */
-	static final int API = 4;
+	static final int API = 5;
 	private static final String LIVE_PACKAGE = "dev.isocommands.live.";
 	private static final String LIVE_CLASS = LIVE_PACKAGE + "Live";
 	static final String BUILT_IN = FabricLoader.getInstance().getModContainer("isocommands").orElseThrow()
@@ -55,6 +56,7 @@ public final class Core implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		ClientCheck.register();
+		ClientFiles.register();
 		part = builtIn();
 		Updater.loadSaved();
 		part.start();
@@ -68,6 +70,9 @@ public final class Core implements ModInitializer {
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			if (entity instanceof ServerPlayer player) part.died(player);
 		});
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> part.allowDamage(entity, source.getEntity()));
+		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> part.allowDeath(entity));
+		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> part.entityLoaded(entity));
 		UseItemCallback.EVENT.register((player, level, hand) ->
 				player instanceof ServerPlayer serverPlayer && part.useItem(serverPlayer, player.getItemInHand(hand))
 						? InteractionResult.SUCCESS : InteractionResult.PASS);

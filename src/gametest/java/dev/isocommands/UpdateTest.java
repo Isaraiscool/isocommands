@@ -105,7 +105,7 @@ public class UpdateTest {
 		return Core.part().getClass().getClassLoader() == Core.class.getClassLoader();
 	}
 
-	@GameTest(maxTicks = 6000)
+	@GameTest(maxTicks = 9000)
 	public void updates(GameTestHelper helper) throws Exception {
 		key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
 		KeyPair stranger = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
@@ -118,7 +118,7 @@ public class UpdateTest {
 		});
 
 		GameTestSequence all = helper.startSequence()
-				.thenWaitUntil(() -> helper.assertTrue(OrbitalTest.finished == 3, "other tests first"))
+				.thenWaitUntil(() -> helper.assertTrue(OrbitalTest.finished == 4, "other tests first"))
 				.thenExecute(quietly(() -> {
 					web.start();
 					Updater.base = "http://127.0.0.1:" + web.getAddress().getPort() + "/";

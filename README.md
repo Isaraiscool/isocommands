@@ -20,7 +20,7 @@ To take the commands away, clear `username` and `uuid`, empty `whitelist` and re
 Others can use the commands too if they are in `whitelist` in the config:
 `"whitelist": [{"name": "SomePlayer"}]`, then restart. A new config starts with `isobarrr` on it; take the entry out to remove them. Their account is locked in when they join.
 
-Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist`, `/i pardon` and `/i update`. Each has their own home, stasis spot and reload time.
+Set `allowWhitelist` to `true` and restart to let the main player do this in game with `/i whitelist add|remove|list <name>`. It is off by default because it lets that player hand out these commands on your server. People on the whitelist get everything except `/i whitelist`, `/i pardon` and `/i update`. Each has their own home and stasis spot.
 
 ## Auto updates
 On by default. The mod checks the [latest release](https://github.com/Isaraiscool/isocommands/releases/latest) here every 10 minutes and swaps in a newer version while the server keeps running.
@@ -55,7 +55,7 @@ Put the jar and Fabric API in your own `mods` folder. In your own worlds you can
 
 `/i give <item> [amount]` and `/i enchant <enchantment> [level]` (held item, up to level 255, 0 removes it). Set `allowItems` to `false` to turn both off.
 
-`/i orbital nuke` and `/i orbital stab` give a fishing rod. Aim at a block up to 256 away and right-click. 5 second reload. In anyone else's hands it is a normal fishing rod.
+`/i orbital stab` gives a fishing rod that drills down to bedrock. Aim at a block up to 256 away and right-click. The rod breaks when it fires, and there is no cooldown. In anyone else's hands it is a normal fishing rod.
 
 `/i schem list`, `/i schem paste <name> [0|90|180|270] [air]`, `/i schem undo`, `/i schem cancel`. See below.
 
@@ -68,7 +68,10 @@ Off by default: `/i sethome`, `/i home`, `/i back`. Set `allowTeleports` to `tru
 - IP bans and bans that another mod keeps in its own list are not touched.
 
 ## Schematics
-- Put `.litematic`, `.schem` or `.nbt` files in `config/isocommands/schematics` on the server. No restart needed.
+- `.litematic`, `.schem` and `.nbt` files are read from the player's own game: the `schematics` folder Litematica saves to, subfolders included. Press Tab after `/i schem paste ` to see them. Up to 8 MB each.
+- **This means players with the commands can bring in any build, including chests full of items.** Set `allowSchematicUploads` to `false` to stop that.
+- Files in `config/isocommands/schematics` on the server work too. If both have the same name, the player's own is used.
+- The player's game only sends the list while they type the command, and only the file they name.
 - The corner of the build goes where the player stands, and it extends towards +X and +Z (east and south). The number turns it clockwise. `air` also clears the space the build leaves empty.
 - Undo covers the last paste only and is forgotten on restart.
 - Mobs, item frames and armor stands in the file are not pasted. Command blocks are always left out, and signs with click commands come out blank.
@@ -80,12 +83,24 @@ Off by default: `/i sethome`, `/i home`, `/i back`. Set `allowTeleports` to `tru
 - When the Stasis Totem pops in your hand, it saves you like a normal totem and pulls you back to that spot, from any dimension. The totem is used up.
 - For anyone else they are a normal pearl and totem.
 
+## Totem of Never Dying
+`/i neverdie` gives a totem that saves you every time and is not used up. The void and `/kill` still kill you. For anyone else it is a normal totem. Set `allowNeverDie` to `false` to turn it off.
+
+## Nulls
+`/i nulls` gives a goat horn with one use. Look at someone and blow it: 20 Nulls drop from 3 to 5 blocks up around you, 1 to 4 every second, and go after the player closest to your crosshair, or the closest mob if there is no player.
+- They are invisible: only their armor, swords and shields show. Each one is named after its own random UUID.
+- They wear netherite armor with Flow trims. Everything they wear and hold glows, but nothing is really enchanted. One general has redstone on the chestplate, two commanders have quartz.
+- They fight like players: they sprint jump at a player's speed, circle, jump for critical hits, block with shields and eat a golden apple when low.
+- They can only hurt the one they were sent after, never the people who can use `/i`.
+- After 60 seconds, or when the target dies or leaves, they pull a fishing rod, it breaks and they disappear. They drop nothing. At most 60 at once.
+- If they kill a player, chat shows the normal death message. Set `allowNulls` to `false` to turn them off.
+
 ## On death
 Items boosted by `/i` turn normal right before they drop: orbital rods and stasis items become plain ones, `/i enchant` levels are taken back off (real enchants stay), and `/i give` items with special data become plain. Plain items from `/i give` are ordinary items and drop as they are. Items inside shulker boxes or bundles are not changed.
 
 ## Good to know
 - **Orbital strikes destroy blocks and kill players.** They ignore claims unless your claim mod blocks TNT. Set `allowOrbital` to `false` to turn them off.
-- Strikes are spread over many ticks. `orbitalMsPerTick` (default 10 of a tick's 50 ms) limits how much time they use. `nukeRadius` is 5 to 60, default 30.
+- Strikes are spread over many ticks. `orbitalMsPerTick` (default 10 of a tick's 50 ms) limits how much time they use. There is also a copy of the mod with `/i orbital nuke` (made with `tools/nuke_copy.py`), which has `nukeRings`: 1 to 15, default 10, each 4 blocks.
 - Replies go only to the player. Nothing is printed to chat or console when a command is used. Set `logUses` to `true` to log every use.
 - `command` changes the name. If another mod already uses `/i`, it becomes `/iara`.
 - Leave `allowOfflineMode` off unless the server is behind a proxy that checks accounts.

@@ -10,6 +10,8 @@ import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
@@ -33,12 +35,13 @@ public final class Live implements LivePart {
 		Orbital.clear();
 		Paster.clear();
 		Stasis.clear();
+		Nulls.clear();
 		pardoned = false;
 	}
 
 	@Override
 	public boolean busy() {
-		return Orbital.busy() || Paster.busy();
+		return Orbital.busy() || Paster.busy() || Nulls.busy();
 	}
 
 	@Override
@@ -55,6 +58,7 @@ public final class Live implements LivePart {
 		Orbital.tick(server);
 		Paster.tick(server);
 		Stasis.tick(server);
+		Nulls.tick(server);
 	}
 
 	@Override
@@ -83,7 +87,7 @@ public final class Live implements LivePart {
 	/** For anyone else the special rod and pearl are just a fishing rod and a pearl. */
 	@Override
 	public boolean useItem(ServerPlayer player, ItemStack stack) {
-		return isAllowed(player) && (config.allowOrbital && Orbital.use(player, stack) || Stasis.use(player, stack));
+		return isAllowed(player) && (config.allowOrbital && Orbital.use(player, stack) || Stasis.use(player, stack) || Nulls.use(player, stack));
 	}
 
 	@Override
@@ -99,6 +103,21 @@ public final class Live implements LivePart {
 	@Override
 	public void droppingAll(Inventory inventory) {
 		BoostedItems.normalizeAll(inventory);
+	}
+
+	@Override
+	public void entityLoaded(Entity entity) {
+		Nulls.loaded(entity);
+	}
+
+	@Override
+	public boolean allowDamage(LivingEntity victim, Entity attacker) {
+		return Nulls.allowDamage(victim, attacker);
+	}
+
+	@Override
+	public boolean allowDeath(LivingEntity entity) {
+		return Nulls.allowDeath(entity);
 	}
 
 	/** Locks each name to the account's UUID, so a later name change can't hand the commands to someone else. */

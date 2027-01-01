@@ -2,6 +2,7 @@ package dev.isocommands.live;
 
 import com.mojang.datafixers.DSL;
 import com.mojang.serialization.Dynamic;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -76,7 +77,11 @@ public final class Schematic {
 	public static Schematic load(String name, Rotation rotation, boolean air) throws IOException {
 		// Only names from the folder listing, so "../" can't reach other files.
 		if (!names().contains(name)) throw new IOException("no schematic called " + name);
-		CompoundTag root = NbtIo.readCompressed(FOLDER.resolve(name), NbtAccounter.create(MAX_BYTES));
+		return read(name, Files.readAllBytes(FOLDER.resolve(name)), rotation, air);
+	}
+
+	static Schematic read(String name, byte[] file, Rotation rotation, boolean air) throws IOException {
+		CompoundTag root = NbtIo.readCompressed(new ByteArrayInputStream(file), NbtAccounter.create(MAX_BYTES));
 		Schematic schematic = name.endsWith(".litematic") ? litematic(root) : name.endsWith(".schem") ? sponge(root) : structure(root);
 		if (!air) {
 			for (int i = 0; i < schematic.states.length; i++) {
