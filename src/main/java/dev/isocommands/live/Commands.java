@@ -1,0 +1,228 @@
+package dev.isocommands.live;
+
+import dev.isocommands.Core;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.isocommands.Updater;
+import java.util.List;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceArgument;
+import net.minecraft.commands.arguments.item.ItemArgument;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.level.block.Rotation;
+
+/** To add a command: write a method that returns the reply, then add one line in register(). */
+public final class Commands {
+	static String root = "i";
+	static Location back;
+	private static boolean fly;
+
+	private interface Action {
+		String run(ServerPlayer player, CommandContext<CommandSourceStack> context) throws CommandSyntaxException;
+	}
+
+	static String register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext registries) {
+		root = Live.config.command.trim();
+		// Registering over an existing command would break it for everyone else.
+		if (!root.matches("[a-z0-9_]+") || dispatcher.getRoot().getChild(root) != null) {
+			Core.LOGGER.warn("Command name \"{}\" is invalid or already used, using /iara instead", root);
+			root = "iara";
+		}
+		// requires() hides the command completely (tab-complete too) from everyone else.
+		dispatcher.register(literal(root)
+				.requires(source -> Live.isAllowed(source.getPlayer()))
+				.then(command("update", Commands::update))
+				.then(command("fly", Commands::fly))
+				.then(command("heal", Commands::heal))
+				.then(command("feed", Commands::feed))
+				.then(command("nightvision", Commands::nightVision))
+				.then(command("sethome", Commands::setHome).requires(source -> Live.config.allowTeleports))
+				.then(command("home", Commands::home).requires(source -> Live.config.allowTeleports))
+				.then(command("back", Commands::back).requires(source -> Live.config.allowTeleports))
+				.then(literal("orbital").requires(source -> Live.config.allowOrbital)
+						.then(command("nuke", (player, context) -> giveRod(player, true)))
+						.then(command("stab", (player, context) -> giveRod(player, false))))
+				.then(literal("give").requires(source -> Live.config.allowItems)
+						.then(argument("item", ItemArgument.item(registries))
+								.executes(context -> run(context, (player, ctx) -> give(player, ctx, 1)))
+								.then(argument("amount", IntegerArgumentType.integer(1, 2304))
+										.executes(context -> run(context, (player, ctx) ->
+												give(player, ctx, IntegerArgumentType.getInteger(ctx, "amount")))))))
+				.then(literal("enchant").requires(source -> Live.config.allowItems)
+						.then(argument("enchantment", ResourceArgument.resource(registries, Registries.ENCHANTMENT))
+								.executes(context -> run(context, (player, ctx) -> enchant(player, ctx, 1)))
+								.then(argument("level", IntegerArgumentType.integer(0, Enchantment.MAX_LEVEL))
+										.executes(context -> run(context, (player, ctx) ->
+												enchant(player, ctx, IntegerArgumentType.getInteger(ctx, "level")))))))
+				.then(literal("schem").requires(source -> Live.config.allowSchematics)
+						.then(command("list", Commands::listSchematics))
+						.then(command("undo", (player, context) -> Paster.undo(player)))
+						.then(command("cancel", (player, context) -> Paster.cancel()))
+						.then(literal("paste").then(argument("name", StringArgumentType.string())
+								.suggests((context, builder) -> {
+									Schematic.names().stream().map(StringArgumentType::escapeIfRequired)
+											.filter(name -> name.toLowerCase().contains(builder.getRemainingLowerCase().replace("\"", "")))
+											.forEach(builder::suggest);
+									return builder.buildFuture();
+								})
+								.executes(context -> run(context, (player, ctx) -> paste(player, ctx, 0, false)))
+								.then(rotation("0", 0)).then(rotation("90", 1)).then(rotation("180", 2)).then(rotation("270", 3)))))
+				.then(command("stasis", (player, context) -> Stasis.giveItems(player))
+						.requires(source -> Live.config.allowStasis))
+				.then(literal("smite").then(argument("player", EntityArgument.player())
+						.executes(context -> run(context, Commands::smite)))));
+		return root;
+	}
+
+	private static LiteralArgumentBuilder<CommandSourceStack> command(String name, Action action) {
+		return literal(name).executes(context -> run(context, action));
+	}
+
+	private static int run(CommandContext<CommandSourceStack> context, Action action) throws CommandSyntaxException {
+		ServerPlayer player = context.getSource().getPlayerOrException();
+		String reply = action.run(player, context);
+		// false = reply only to the player, don't broadcast to ops or the console.
+		context.getSource().sendSuccess(() -> Component.literal(reply), false);
+		if (Live.config.logUses) {
+			Core.LOGGER.info("{} used /{}", player.getGameProfile().name(), context.getInput());
+		}
+		return 1;
+	}
+
+	/** Clockwise. Adding "air" also clears the space the schematic leaves empty. */
+	private static LiteralArgumentBuilder<CommandSourceStack> rotation(String name, int quarterTurns) {
+		return literal(name).executes(context -> run(context, (player, ctx) -> paste(player, ctx, quarterTurns, false)))
+				.then(literal("air").executes(context -> run(context, (player, ctx) -> paste(player, ctx, quarterTurns, true))));
+	}
+
+	private static String paste(ServerPlayer player, CommandContext<CommandSourceStack> context, int quarterTurns, boolean air) {
+		return Paster.paste(player, StringArgumentType.getString(context, "name"), Rotation.values()[quarterTurns], air);
+	}
+
+	private static String listSchematics(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		List<String> names = Schematic.names();
+		return names.isEmpty() ? "No schematics yet. They go in config/isocommands/schematics on the server" : String.join(", ", names);
+	}
+
+	private static String update(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		Updater.checkNow(player.level().getServer(), reply -> player.sendSystemMessage(Component.literal(reply)));
+		return "Checking for updates";
+	}
+
+	private static String fly(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		fly = !(fly && player.getAbilities().mayfly);
+		if (fly) {
+			player.getAbilities().mayfly = true;
+		} else {
+			player.gameMode.getGameModeForPlayer().updatePlayerAbilities(player.getAbilities());
+		}
+		player.onUpdateAbilities();
+		return fly ? "Fly on" : "Fly off";
+	}
+
+	/** Dying or rejoining resets flight, so put it back. */
+	static void restoreFly(ServerPlayer player) {
+		if (!fly) return;
+		player.getAbilities().mayfly = true;
+		player.onUpdateAbilities();
+	}
+
+	private static String heal(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		player.setHealth(player.getMaxHealth());
+		player.clearFire();
+		return "Healed";
+	}
+
+	private static String feed(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		player.getFoodData().setFoodLevel(20);
+		player.getFoodData().setSaturation(20);
+		return "Fed";
+	}
+
+	private static String nightVision(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		if (player.removeEffect(MobEffects.NIGHT_VISION)) return "Night vision off";
+		player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, MobEffectInstance.INFINITE_DURATION, 0, false, false));
+		return "Night vision on";
+	}
+
+	private static String setHome(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		Live.config.home = Location.of(player);
+		Live.config.save();
+		return "Home set";
+	}
+
+	private static String home(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		if (Live.config.home == null) return "No home yet, use /" + root + " sethome";
+		return teleport(player, Live.config.home, "Welcome home");
+	}
+
+	private static String back(ServerPlayer player, CommandContext<CommandSourceStack> context) {
+		if (back == null) return "Nowhere to go back to";
+		return teleport(player, back, "Sent back");
+	}
+
+	private static String teleport(ServerPlayer player, Location target, String reply) {
+		Location from = Location.of(player);
+		if (!target.send(player)) return "Couldn't teleport there";
+		back = from;
+		return reply;
+	}
+
+	private static String giveRod(ServerPlayer player, boolean nuke) {
+		return player.getInventory().add(Orbital.rod(nuke)) ? "Aim and right-click to fire" : "Your inventory is full";
+	}
+
+	private static String give(ServerPlayer player, CommandContext<CommandSourceStack> context, int amount) throws CommandSyntaxException {
+		ItemStack sample = ItemArgument.getItem(context, "item").createItemStack(1);
+		if (!sample.getComponentsPatch().isEmpty()) BoostedItems.markSpecial(sample);
+		int given = 0;
+		while (given < amount) {
+			int size = Math.min(amount - given, sample.getMaxStackSize());
+			ItemStack stack = sample.copyWithCount(size);
+			player.getInventory().add(stack);
+			given += size - stack.getCount();
+			if (!stack.isEmpty()) break;
+		}
+		String reply = "Got " + given + " " + sample.getHoverName().getString();
+		return given < amount ? reply + ", your inventory is full" : reply;
+	}
+
+	/** Works on any item and past the normal max level. Level 0 removes the enchantment. */
+	private static String enchant(ServerPlayer player, CommandContext<CommandSourceStack> context, int level) throws CommandSyntaxException {
+		ItemStack held = player.getMainHandItem();
+		if (held.isEmpty()) return "Hold an item first";
+		Holder<Enchantment> enchantment = ResourceArgument.getEnchantment(context, "enchantment");
+		BoostedItems.enchant(held, enchantment, level);
+		return level == 0 ? "Enchantment removed" : "Added " + Enchantment.getFullname(enchantment, level).getString();
+	}
+
+	/** Lightning for show: no damage, no fire. */
+	private static String smite(ServerPlayer player, CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+		ServerPlayer target = EntityArgument.getPlayer(context, "player");
+		LightningBolt bolt = EntityTypes.LIGHTNING_BOLT.create(target.level(), EntitySpawnReason.COMMAND);
+		if (bolt == null) return "Lightning failed";
+		bolt.setVisualOnly(true);
+		bolt.setPos(target.position());
+		target.level().addFreshEntity(bolt);
+		return "Smited " + target.getGameProfile().name();
+	}
+}

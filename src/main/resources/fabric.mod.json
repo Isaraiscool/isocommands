@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "isocommands",
+	"version": "${version}",
+	"name": "Iso Commands",
+	"description": "Private /i commands for one player, set by the server owner in config/isocommands.json. Server-side only.",
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": { "main": ["dev.isocommands.Core"] },
+	"mixins": ["isocommands.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.0",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

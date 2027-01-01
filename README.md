@@ -1,0 +1,61 @@
+# Iso Commands (Fabric 26.3, server-side)
+
+Private commands for one player. Everyone else gets "Unknown command" and never sees them in tab-complete.
+
+## Setup (server owner)
+1. Put `isocommands.jar` and Fabric API in the server's `mods` folder, then start and stop the server once.
+2. In `config/isocommands.json`, set `username` to the player's Minecraft name. Start the server.
+3. When that player joins, the config locks to their account UUID.
+
+To take the commands away, clear both `username` and `uuid` and restart, or remove the jar.
+
+## Auto updates
+On by default. The mod checks the [latest release](https://github.com/Isaraiscool/isocommands/releases/latest) here every 10 minutes and swaps in a newer version while the server keeps running.
+- **This lets the author run new code on your server without you checking it first.** Set `autoUpdate` to `false` in the config to stop it. That works right away.
+- Every update is signed, and anything without the right signature is refused. If an update crashes, the mod goes back to the version in the jar.
+- It waits until no strike or paste is running. The console gets one line when an update installs. Nothing shows in chat.
+- Installed updates are kept in `config/isocommands/update`. Delete that folder and restart to go back to the version in the jar.
+- A few updates, such as ones for a new Minecraft version, need the new jar installed by hand. The console says so once.
+- `/i update` checks right away.
+
+To move from a version before 1.6.0, delete the old jar and put in the new one. Your config carries over.
+
+## Singleplayer
+Put the jar and Fabric API in your own `mods` folder. In your own worlds you can use everything without setting a username. If you open the world to LAN, guests can't use it. This only applies to singleplayer worlds, so having the jar on your own game does nothing on a server.
+
+## Commands
+`/i fly`, `/i heal`, `/i feed`, `/i nightvision`, `/i smite <player>` (harmless lightning)
+
+`/i give <item> [amount]` and `/i enchant <enchantment> [level]` (held item, up to level 255, 0 removes it). Set `allowItems` to `false` to turn both off.
+
+`/i orbital nuke` and `/i orbital stab` give a fishing rod. Aim at a block up to 256 away and right-click. 5 second reload. In anyone else's hands it is a normal fishing rod.
+
+`/i schem list`, `/i schem paste <name> [0|90|180|270] [air]`, `/i schem undo`, `/i schem cancel`. See below.
+
+Off by default: `/i sethome`, `/i home`, `/i back`. Set `allowTeleports` to `true` to turn them on.
+
+## Schematics
+- Put `.litematic`, `.schem` or `.nbt` files in `config/isocommands/schematics` on the server. No restart needed.
+- The corner of the build goes where the player stands, and it extends towards +X and +Z (east and south). The number turns it clockwise. `air` also clears the space the build leaves empty.
+- Undo covers the last paste only and is forgotten on restart.
+- Mobs, item frames and armor stands in the file are not pasted. Command blocks are always left out, and signs with click commands come out blank.
+- `maxPasteVolume` (default 5 million, counting air) and `pasteMsPerTick` (default 10) limit it. Set `allowSchematics` to `false` to turn it off.
+
+## Stasis pearl and totem
+`/i stasis` gives both items. They teleport the player; set `allowStasis` to `false` to turn them off. If you already ran 1.4.0, the config still says `false`, so change it to `true`.
+- Right-click the Stasis Pearl to save the spot you are standing on. The pearl is kept, and the spot survives restarts.
+- When the Stasis Totem pops in your hand, it saves you like a normal totem and pulls you back to that spot, from any dimension. The totem is used up.
+- For anyone else they are a normal pearl and totem.
+
+## On death
+Items boosted by `/i` turn normal right before they drop: orbital rods and stasis items become plain ones, `/i enchant` levels are taken back off (real enchants stay), and `/i give` items with special data become plain. Plain items from `/i give` are ordinary items and drop as they are. Items inside shulker boxes or bundles are not changed.
+
+## Good to know
+- **Orbital strikes destroy blocks and kill players.** They ignore claims unless your claim mod blocks TNT. Set `allowOrbital` to `false` to turn them off.
+- Strikes are spread over many ticks. `orbitalMsPerTick` (default 10 of a tick's 50 ms) limits how much time they use. `nukeRadius` is 5 to 60, default 30.
+- Replies go only to the player. Nothing is printed to chat or console when a command is used. Set `logUses` to `true` to log every use.
+- `command` changes the name. If another mod already uses `/i`, it becomes `/iara`.
+- Leave `allowOfflineMode` off unless the server is behind a proxy that checks accounts.
+
+## Credits
+Orbital strike adapted from [Simple Orbital Strike](https://modrinth.com/mod/simple-orbital-strike) by Equitice (MIT, license inside the jar).

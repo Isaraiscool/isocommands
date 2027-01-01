@@ -1,0 +1,136 @@
+package dev.isocommands.test;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.isocommands.live.Config;
+import dev.isocommands.live.Live;
+import java.util.UUID;
+import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.effect.MobEffects;
+
+public class IsoCommandsTest {
+	private static void run(ServerPlayer player, String command) {
+		try {
+			player.level().getServer().getCommands().getDispatcher().execute(command, player.createCommandSourceStack());
+		} catch (CommandSyntaxException e) {
+			throw new RuntimeException(command + ": " + e.getMessage(), e);
+		}
+	}
+
+	private static void check(boolean ok, String what) {
+		if (!ok) throw new IllegalStateException("FAILED: " + what);
+	}
+
+	private static boolean blocked(ServerPlayer player) {
+		try {
+			player.level().getServer().getCommands().getDispatcher().execute("i heal", player.createCommandSourceStack());
+			return false;
+		} catch (CommandSyntaxException e) {
+			return true;
+		}
+	}
+
+	@GameTest
+	public void everything(GameTestHelper helper) {
+		ServerPlayer owner = FakePlayer.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "OwnerTest"));
+		ServerPlayer other = FakePlayer.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "OtherTest"));
+		try {
+			var file = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("isocommands.json");
+			java.nio.file.Files.writeString(file, "{\"username\":\"OldName\",\"logUses\":true}");
+			Config old = Config.load();
+			String text = java.nio.file.Files.readString(file);
+			check(old.username.equals("OldName") && old.logUses && old.allowItems && !old.allowTeleports, "old config keeps its values");
+			check(text.contains("OldName") && text.contains("\"allowStasis\": true"), "old config gains new settings");
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException(e);
+		}
+		Live.config = new Config();
+		check(blocked(owner), "blank config lets nobody in");
+		Live.config.uuid = owner.getUUID().toString();
+		check(blocked(owner) != helper.getLevel().getServer().usesAuthentication(), "unverified accounts are refused");
+		Live.config.allowOfflineMode = true;
+		check(blocked(other), "other players are refused");
+
+		owner.setHealth(3);
+		run(owner, "i heal");
+		check(owner.getHealth() == owner.getMaxHealth(), "heal");
+		owner.getFoodData().setFoodLevel(2);
+		run(owner, "i feed");
+		check(owner.getFoodData().getFoodLevel() == 20, "feed");
+		run(owner, "i fly");
+		check(owner.getAbilities().mayfly, "fly on");
+		run(owner, "i fly");
+		check(!owner.getAbilities().mayfly, "fly off");
+		run(owner, "i nightvision");
+		check(owner.hasEffect(MobEffects.NIGHT_VISION), "night vision on");
+		run(owner, "i nightvision");
+		check(!owner.hasEffect(MobEffects.NIGHT_VISION), "night vision off");
+
+		check(!owner.level().getServer().getCommands().getDispatcher().getRoot().getChild("i").getChild("home")
+				.canUse(owner.createCommandSourceStack()), "teleports are off by default");
+		Live.config.allowTeleports = true;
+		owner.setPos(10, 100, 10);
+		run(owner, "i sethome");
+		owner.setPos(50, 120, 50);
+		run(owner, "i home");
+		check(owner.getX() == 10 && owner.getY() == 100, "home, at " + owner.position());
+		run(owner, "i back");
+		check(owner.getX() == 50 && owner.getY() == 120, "back, at " + owner.position());
+		owner.getInventory().clearContent();
+		run(owner, "i give diamond 100");
+		check(owner.getInventory().countItem(Items.DIAMOND) == 100, "give 100");
+		run(owner, "i give diamond_sword 99");
+		check(owner.getInventory().countItem(Items.DIAMOND_SWORD) == 34, "give stops when full");
+		owner.getInventory().clearContent();
+		run(owner, "i enchant sharpness 10");
+		owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+		run(owner, "i enchant sharpness 10");
+		check(owner.getMainHandItem().getEnchantments().entrySet().stream().anyMatch(e -> e.getIntValue() == 10), "enchant");
+		run(owner, "i enchant sharpness 0");
+		check(owner.getMainHandItem().getEnchantments().isEmpty(), "remove enchant");
+		run(owner, "i orbital nuke");
+		check(owner.getInventory().countItem(Items.FISHING_ROD) == 1, "orbital rod");
+
+		// On death the rod, /i enchants and special /i give items turn normal. Real enchants stay.
+		owner.getInventory().clearContent();
+		ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+		var enchants = owner.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT);
+		sword.enchant(enchants.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.SHARPNESS), 3);
+		sword.enchant(enchants.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.LOOTING), 2);
+		ItemStack legit = sword.copy();
+		owner.setItemInHand(InteractionHand.MAIN_HAND, sword);
+		run(owner, "i enchant sharpness 200");
+		run(owner, "i enchant sharpness 255");
+		run(owner, "i enchant fire_aspect 50");
+		run(owner, "i orbital stab");
+		run(owner, "i give bow[enchantments={power:100}]");
+		var inventory = owner.getInventory();
+		dev.isocommands.live.BoostedItems.normalizeAll(inventory);
+		check(ItemStack.matches(owner.getMainHandItem(), legit), "sword back to its real enchants: " + owner.getMainHandItem().getComponentsPatch());
+		check(inventory.contains(stack -> ItemStack.matches(stack, new ItemStack(Items.FISHING_ROD))), "rod becomes plain");
+		check(inventory.contains(stack -> ItemStack.matches(stack, new ItemStack(Items.BOW))), "bow becomes plain");
+		// And through the real drop path, which is where the mixin hooks in.
+		inventory.clearContent();
+		run(owner, "i orbital nuke");
+		owner.setPos(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1, 2, 1)));
+		inventory.dropAll();
+		var drops = owner.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, owner.getBoundingBox().inflate(5));
+		check(drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), new ItemStack(Items.FISHING_ROD)), "dropped rod is plain: " + drops);
+		drops.getFirst().discard();
+
+		ServerPlayer target = helper.makeMockServerPlayerInLevel();
+		System.out.println("SMITE target spawned at " + target.position() + " in " + target.level() + ", test level " + helper.getLevel());
+		target.setPos(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1, 2, 1)));
+		run(owner, "i smite " + target.getGameProfile().name());
+		check(!helper.getLevel().getEntitiesOfClass(net.minecraft.world.entity.LightningBolt.class,
+				target.getBoundingBox().inflate(3)).isEmpty(), "smite");
+		target.level().getServer().getPlayerList().remove(target);
+		helper.succeed();
+	}
+}
